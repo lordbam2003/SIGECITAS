@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+alembic.ini
+*.log
+*.pdf
+cola_impresion/
+static/assets/

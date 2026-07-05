@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+
+{% block title %}Administración de Financiadores - Hospital Quillabamba{% endblock %}
+
+{% block header_title %}Gestión de Financiadores (Maestros HIS){% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div>
+                        <h5 class="font-weight-bold text-dark mb-1">Catálogo de Financiadores / Aseguradoras</h5>
+                        <p class="text-muted small mb-0">Gestione las entidades financieras y tipos de seguro oficiales según el maestro HIS del MINSA.</p>
+                    </div>
+                    <button class="btn btn-primary px-4 py-2" style="border-radius: 10px;" onclick="openFunderModal()">
+                        <i class="fa-solid fa-plus-circle me-1"></i> Nuevo Financiador
+                    </button>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                            <tr>
+                                <th style="width: 100px;">Código (ID)</th>
+                                <th>Descripción / Nombre</th>
+                                <th>Tipo de Entidad</th>
+                                <th class="text-end" style="width: 120px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody style="font-size: 0.9rem;">
+                            {% for f in financiadores %}
+                            <tr>
+                                <td><span class="badge bg-light text-dark font-weight-bold p-2" style="border-radius: 6px;">{{ f.id }}</span></td>
+                                <td><strong>{{ f.descripcion }}</strong></td>
+                                <td>
+                                    {% if f.tipo == 'PUBLICO' %}
+                                        <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2" style="border-radius: 20px;">PÚBLICO</span>
+                                    {% elif f.tipo == 'CONVENIO' %}
+                                        <span class="badge bg-success bg-opacity-10 text-success px-3 py-2" style="border-radius: 20px;">CONVENIO</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary px-3 py-2" style="border-radius: 20px;">PRIVADO</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Financiador" onclick="openFunderModal({{ f.id }}, '{{ f.descripcion }}', '{{ f.tipo }}')">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted">No hay financiadores registrados en la base de datos.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Registrar/Editar Financiador -->
+<div class="modal fade" id="funderModal" tabindex="-1" aria-labelledby="funderModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="funderModalLabel">Registrar Financiador</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="funder-form" onsubmit="event.preventDefault(); saveFunder();">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Código Oficial (ID) <span class="text-danger">*</span></label>
+                        <input type="number" id="fun-id" name="id" class="form-control" placeholder="Ejem: 12" required min="1">
+                        <small class="text-muted">El ID debe coincidir con el maestro oficial del MINSA.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Descripción / Nombre <span class="text-danger">*</span></label>
+                        <input type="text" id="fun-descripcion" name="descripcion" class="form-control" placeholder="Ejem: PACIFICO SEGUROS" required autocomplete="off">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Tipo de Financiación <span class="text-danger">*</span></label>
+                        <select id="fun-tipo" name="tipo" class="form-select" required>
+                            <option value="PUBLICO">PUBLICO (Ej. SIS, ESSALUD)</option>
+                            <option value="CONVENIO">CONVENIO (Ej. SOAT, SALUDPOL)</option>
+                            <option value="PRIVADO">PRIVADO (Ej. Aseguradoras, Particular)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-save-funder"><i class="fa-solid fa-save"></i> Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let funderModal = null;
+    let isEditMode = false;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        funderModal = new bootstrap.Modal(document.getElementById('funderModal'));
+    });
+
+    function openFunderModal(id = null, desc = null, tipo = null) {
+        const form = document.getElementById("funder-form");
+        form.reset();
+        
+        if (id) {
+            isEditMode = true;
+            document.getElementById("funderModalLabel").innerText = "Editar Financiador";
+            document.getElementById("fun-id").value = id;
+            document.getElementById("fun-id").setAttribute("readonly", "true");
+            document.getElementById("fun-descripcion").value = desc;
+            document.getElementById("fun-tipo").value = tipo;
+        } else {
+            isEditMode = false;
+            document.getElementById("funderModalLabel").innerText = "Registrar Nuevo Financiador";
+            document.getElementById("fun-id").removeAttribute("readonly");
+        }
+        funderModal.show();
+    }
+
+    function saveFunder() {
+        const form = document.getElementById("funder-form");
+        const id = document.getElementById("fun-id").value;
+        const formData = new FormData(form);
+        
+        const url = isEditMode ? `/web/admin/financiadores/${id}/update` : `/web/admin/financiadores/create`;
+
+        fetch(url, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                funderModal.hide();
+                Swal.fire({
+                    title: "¡Completado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo procesar la solicitud.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+</script>
+{% endblock %}

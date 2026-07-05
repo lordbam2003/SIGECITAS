@@ -1,0 +1,337 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Form, Request
+from sqlalchemy.orm import Session
+from datetime import datetime, time, date
+from app.database import get_db
+from app.models.appointment import Appointment, ProgramacionTurno, Service, Referencia, AutorizacionConvenio
+from app.models.patient import Patient, Financiador
+from app.models.tracking import CitaCambioEstado, ColaImpresion
+from app.models.professional import Professional
+from app.services.rules_engine import RulesEngine
+from app.services.sms_service import SmsService
+from app.routers import check_session_api
+
+router = APIRouter(prefix="/appointments", tags=["Citas"], dependencies=[Depends(check_session_api)])
+
+@router.get("/shifts")
+def get_available_shifts(
+    service_id: int = None, 
+    fecha: str = None, 
+    db: Session = Depends(get_db)
+):
+    """Consulta los turnos programados (agendas) filtrados por servicio y fecha."""
+    query = db.query(ProgramacionTurno).filter(ProgramacionTurno.estado == "ACTIVO")
+    
+    if service_id:
+        query = query.filter(ProgramacionTurno.id_servicio == service_id)
+    if fecha:
+        query = query.filter(ProgramacionTurno.fecha == datetime.strptime(fecha, "%Y-%m-%d").date())
+        
+    shifts = query.order_by(ProgramacionTurno.fecha, ProgramacionTurno.hora_inicio).all()
+    return [
+        {
+            "id": s.id,
+            "professional": s.profesional.full_name if s.profesional else "N/A",
+            "service": s.servicio.nombre,
+            "fecha": s.fecha.strftime("%Y-%m-%d"),
+            "time": f"{s.hora_inicio.strftime('%H:%M')} - {s.hora_fin.strftime('%H:%M')}",
+            "cupos_totales": s.cupos_totales,
+            "cupos_disponibles": s.cupos_disponibles,
+            "turno": s.turno
+        }
+        for s in shifts
+    ]
+
+@router.post("/book")
+def book_appointment(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    patient_id: int = Form(...),
+    programacion_id: int = Form(...),
+    financiador_id: int = Form(...),
+    is_adicional: bool = Form(False),
+    es_web: bool = Form(False),
+    db: Session = Depends(get_db)
+):
+    """Registra una cita evaluando las reglas del motor de reglas."""
+    operator_id = request.session.get("user_id", 1)
+    # 1. Obtener programación para sacar el servicio
+    prog = db.query(ProgramacionTurno).filter_by(id=programacion_id).first()
+    if not prog:
+        raise HTTPException(status_code=404, detail="La programación de turno seleccionada no existe.")
+
+    # 2. Ejecutar reglas de negocio
+    validation = RulesEngine.validate_booking_rules(
+        db=db,
+        patient_id=patient_id,
+        service_id=prog.id_servicio,
+        programacion_id=programacion_id,
+        operator_id=operator_id,
+        is_adicional=is_adicional
+    )
+
+    if not validation["allowed"]:
+        raise HTTPException(status_code=400, detail=validation["reason"])
+
+    # 3. Calcular número de cupo y fecha/hora estimada de atención
+    # Sumar la cantidad de citas reservadas o atendidas en el turno
+    citas_existentes = db.query(Appointment).filter(
+        Appointment.id_programacion == programacion_id,
+        Appointment.estado.in_(["RESERVADA", "ATENDIDA"])
+    ).count()
+
+    cupo_nro = citas_existentes + 1
+    
+    # Calcular hora estimada de atención
+    import datetime as dt
+    start_dt = dt.datetime.combine(prog.fecha, prog.hora_inicio)
+    estimated_time = start_dt + dt.timedelta(minutes=(prog.intervalo_minutos * (cupo_nro - 1)))
+
+    # 4. Crear registro de cita
+    appt = Appointment(
+        id_paciente=patient_id,
+        id_programacion=programacion_id,
+        fecha_hora=estimated_time,
+        numero_cupo=cupo_nro,
+        id_financiador=financiador_id,
+        id_referencia=validation.get("referencia_id"),
+        id_autorizacion_convenio=validation.get("autorizacion_convenio_id"),
+        estado="RESERVADA",
+        es_cita_web=es_web,
+        es_adicional=is_adicional,
+        created_by=operator_id,
+        updated_by=operator_id
+    )
+    
+    db.add(appt)
+    db.flush() # Para obtener el ID autogenerado de la cita
+
+    # 5. Decrementar cupos disponibles (solo si no es un adicional)
+    if not is_adicional:
+        prog.cupos_disponibles -= 1
+        db.add(prog)
+
+    # 6. Actualizar consumo de cartas de garantía (si aplica)
+    if validation.get("autorizacion_convenio_id"):
+        aut = db.query(AutorizacionConvenio).filter_by(id=validation["autorizacion_convenio_id"]).first()
+        if aut:
+            aut.cupos_usados += 1
+            if aut.cupos_usados >= aut.cupos_autorizados:
+                aut.estado = "AGOTADO"
+            db.add(aut)
+
+    # 7. Registrar historial inicial de estado
+    log = CitaCambioEstado(
+        id_cita=appt.id,
+        estado_anterior="NINGUNO",
+        estado_nuevo="RESERVADA",
+        cambiado_por=operator_id,
+        motivo="Reserva inicial de cupo."
+    )
+    db.add(log)
+
+    # 8. Agregar a la cola de impresión automatizada para Archivo
+    # HelloController se encarga de imprimir los tickets cuya estado_impresion_PN = 'N'
+    print_job = ColaImpresion(
+        id_cita=appt.id,
+        estado_impresion_PN='N'
+    )
+    db.add(print_job)
+
+    db.commit()
+
+    # 9. Enviar SMS de confirmación en segundo plano de manera asíncrona
+    patient = db.query(Patient).filter_by(id=patient_id).first()
+    if patient and patient.telefono:
+        background_tasks.add_task(
+            SmsService.send_confirmation_sms,
+            phone=patient.telefono,
+            appointment_date=appt.fecha_hora.strftime("%Y-%m-%d"),
+            shift=prog.turno,
+            service_name=prog.servicio.nombre
+        )
+
+    return {
+        "status": "success",
+        "message": "Cita reservada exitosamente.",
+        "appointment_id": appt.id,
+        "nro_cupo": cupo_nro,
+        "fecha_estimada": appt.fecha_hora.strftime("%Y-%m-%d %H:%M")
+    }
+
+@router.post("/{appointment_id}/cancel")
+def cancel_appointment(
+    appointment_id: int,
+    request: Request,
+    motivo: str = Form(...),
+    db: Session = Depends(get_db)
+):
+    """Cancela una cita liberando el cupo y registrando la auditoría."""
+    operator_id = request.session.get("user_id", 1)
+    appt = db.query(Appointment).filter_by(id=appointment_id).first()
+    if not appt:
+        raise HTTPException(status_code=404, detail="Cita no encontrada.")
+    
+    if appt.estado in ["CANCELADA", "ATENDIDA"]:
+        raise HTTPException(status_code=400, detail="La cita ya está cancelada o atendida.")
+
+    # 1. Registrar cambio de estado
+    log = CitaCambioEstado(
+        id_cita=appt.id,
+        estado_anterior=appt.estado,
+        estado_nuevo="CANCELADA",
+        cambiado_por=operator_id,
+        motivo=motivo
+    )
+    db.add(log)
+
+    # 2. Devolver cupo disponible en el turno
+    prog = appt.programacion
+    if prog and not appt.es_adicional:
+        prog.cupos_disponibles += 1
+        db.add(prog)
+
+    # 3. Restar consumo de carta de garantía si aplica
+    if appt.id_autorizacion_convenio:
+        aut = appt.autorizacion_convenio
+        if aut:
+            aut.cupos_usados = max(0, aut.cupos_usados - 1)
+            if aut.estado == "AGOTADO":
+                aut.estado = "ACTIVO"
+            db.add(aut)
+
+    # 4. Actualizar estado
+    appt.estado = "CANCELADA"
+    appt.updated_by = operator_id
+    db.add(appt)
+    
+    db.commit()
+    return {"status": "success", "message": "Cita cancelada correctamente."}
+
+@router.get("/convenios")
+def list_patient_convenios(patient_id: int, db: Session = Depends(get_db)):
+    """Lista las autorizaciones/cartas de garantía activas y registradas de un paciente."""
+    auths = db.query(AutorizacionConvenio).filter_by(id_paciente=patient_id).all()
+    
+    # Referencias SIS
+    refs = db.query(Referencia).filter_by(id_paciente=patient_id).all()
+    
+    return {
+        "convenios": [
+            {
+                "id": a.id,
+                "numero_carta": a.numero_carta_garantia,
+                "financiador": a.financiador.descripcion if a.financiador else "Convenio",
+                "fecha_emision": a.fecha_emision.strftime("%Y-%m-%d"),
+                "fecha_limite": a.fecha_limite.strftime("%Y-%m-%d"),
+                "cupos_autorizados": a.cupos_autorizados,
+                "cupos_usados": a.cupos_usados,
+                "estado": a.estado
+            }
+            for a in auths
+        ],
+        "referencias": [
+            {
+                "id": r.id,
+                "numero_referencia": r.numero_referencia,
+                "fecha_emision": r.fecha_emision.strftime("%Y-%m-%d"),
+                "servicio_destino": r.servicio_destino.nombre if r.servicio_destino else "N/A",
+                "estado": r.estado
+            }
+            for r in refs
+        ]
+    }
+
+@router.post("/convenios/{auth_id}/update")
+def update_convenio(
+    auth_id: int,
+    fecha_limite: str = Form(...),
+    cupos_autorizados: int = Form(...),
+    cupos_usados: int = Form(...),
+    estado: str = Form(...),
+    db: Session = Depends(get_db)
+):
+    """Actualiza una carta de garantía existente."""
+    aut = db.query(AutorizacionConvenio).filter_by(id=auth_id).first()
+    if not aut:
+        raise HTTPException(status_code=404, detail="Autorización de convenio no encontrada.")
+        
+    try:
+        lim_date = datetime.strptime(fecha_limite, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Formato de fecha inválido.")
+
+    aut.fecha_limite = lim_date
+    aut.cupos_autorizados = cupos_autorizados
+    aut.cupos_usados = cupos_usados
+    aut.estado = estado.strip().upper()
+
+    try:
+        db.add(aut)
+        db.commit()
+        return {"status": "success", "message": "Carta de Garantía actualizada exitosamente."}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al actualizar: {e}")
+
+@router.post("/convenios/{auth_id}/delete")
+def delete_convenio(auth_id: int, db: Session = Depends(get_db)):
+    """Elimina o anula una carta de garantía."""
+    aut = db.query(AutorizacionConvenio).filter_by(id=auth_id).first()
+    if not aut:
+        raise HTTPException(status_code=404, detail="Autorización de convenio no encontrada.")
+        
+    try:
+        # Poner estado ANULADO en lugar de delete físico para mantener integridad histórica de citas
+        aut.estado = "ANULADO"
+        db.add(aut)
+        db.commit()
+        return {"status": "success", "message": "Carta de Garantía anulada correctamente."}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al anular: {e}")
+
+@router.get("/professionals")
+def list_professionals(db: Session = Depends(get_db)):
+    """Obtiene el catálogo de profesionales y sus especialidades asociadas."""
+    profs = db.query(Professional).filter_by(activo=True).order_by(Professional.apellido_paterno).all()
+    return [
+        {
+            "id": p.id,
+            "full_name": p.full_name,
+            "documento": p.numero_documento,
+            "profesion": p.profesion.descripcion_profesion if p.profesion else "N/A",
+            "colegiatura": p.numero_colegiatura,
+            "servicios": [{"id": s.id, "nombre": s.nombre} for s in p.servicios]
+        }
+        for p in profs
+    ]
+
+@router.post("/professionals/{prof_id}/services/sync")
+def sync_professional_services(
+    prof_id: int,
+    service_ids: str = Form(""),  # Recibe lista separada por comas (ej: "1,2,3")
+    db: Session = Depends(get_db)
+):
+    """Sincroniza y reasigna dinámicamente las especialidades/servicios de un profesional en MySQL."""
+    prof = db.query(Professional).filter_by(id=prof_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Profesional no encontrado.")
+
+    id_list = []
+    if service_ids.strip():
+        try:
+            id_list = [int(x.strip()) for x in service_ids.split(",") if x.strip()]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato de IDs de servicio inválido.")
+
+    # Cargar servicios correspondientes
+    services = db.query(Service).filter(Service.id.in_(id_list)).all()
+    
+    try:
+        prof.servicios = services
+        db.add(prof)
+        db.commit()
+        return {"status": "success", "message": f"Especialidades asociadas al profesional {prof.full_name} actualizadas correctamente."}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al guardar relaciones profesional-servicio: {e}")

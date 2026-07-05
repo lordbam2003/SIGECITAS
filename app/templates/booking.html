@@ -1,0 +1,498 @@
+{% extends "base.html" %}
+
+{% block title %}Programación de Citas - Hospital Quillabamba{% endblock %}
+{% block header_title %}Reservar Nueva Cita Médica{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Panel Izquierdo: Selección de Asegurado y Filtros -->
+    <div class="col-lg-5">
+        <!-- Tarjeta Asegurado -->
+        <div class="card border-0 bg-white p-4 mb-4">
+            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-user-check text-primary"></i> 1. Seleccione Paciente</h5>
+            <div class="mb-3">
+                <input type="text" id="px-search" class="form-control bg-light border-0" placeholder="Buscar DNI o nombre..." autocomplete="off">
+                <div id="px-autocomplete" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(41.6% - 40px);"></div>
+            </div>
+            
+            <div id="px-details" style="display: none;" class="mt-2 border rounded-3 p-3 bg-light bg-opacity-50">
+                <input type="hidden" id="selected-px-id">
+                <div class="d-flex justify-content-between mb-2">
+                    <strong>Paciente:</strong> <span id="lbl-px-name"></span>
+                </div>
+                <div class="d-flex justify-content-between mb-2">
+                    <strong>DNI/CE:</strong> <span id="lbl-px-doc"></span>
+                </div>
+                <div class="d-flex justify-content-between mb-2">
+                    <strong>HCL N°:</strong> <span id="lbl-px-hcl"></span>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <strong>Seguro:</strong> <span id="lbl-px-ins" class="badge bg-success"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tarjeta Filtros de Agenda -->
+        <div class="card border-0 bg-white p-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-filter text-info"></i> 2. Filtrar Agenda</h5>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="openDoctorServicesModal();">
+                    <i class="fa-solid fa-user-gear"></i> Especialidades Médico
+                </button>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Especialidad / UPS</label>
+                <select id="filter-service" class="form-select" onchange="loadShifts();">
+                    <option value="">Seleccione especialidad...</option>
+                    {% for s in servicios %}
+                        <option value="{{ s.id }}">{{ s.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Fecha de Atención</label>
+                <input type="date" id="filter-date" class="form-control" onchange="loadShifts();" value="{{ today_date }}">
+            </div>
+        </div>
+    </div>
+
+    <!-- Panel Derecho: Turnos y Reservación -->
+    <div class="col-lg-7">
+        <div class="card border-0 bg-white p-4 h-100">
+            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-list-check text-success"></i> 3. Turnos y Horarios Disponibles</h5>
+            
+            <div id="shifts-list" class="row g-3">
+                <!-- Se cargan dinámicamente -->
+                <div class="text-center py-5 text-muted w-100">
+                    <i class="fa-solid fa-calendar-alt fa-3x mb-3 text-black-50"></i>
+                    <p>Seleccione especialidad y fecha para ver los turnos disponibles.</p>
+                </div>
+            </div>
+
+            <!-- Parámetros adicionales de reserva -->
+            <div id="booking-options-card" style="display: none;" class="mt-4 border-top pt-3">
+                <h6 class="font-weight-bold text-dark mb-3">Opciones Adicionales de Cita</h6>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25">
+                            <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-adicional">
+                            <label class="form-check-label font-weight-medium" for="chk-adicional">
+                                <strong>Cupo Adicional Autorizado</strong>
+                                <span class="d-block text-muted small">Supera el límite si el médico autoriza</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25">
+                            <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-web">
+                            <label class="form-check-label font-weight-medium" for="chk-web">
+                                <strong>Bandera Cita Web</strong>
+                                <span class="d-block text-muted small">Registrar como cita externa web</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-4">
+                    <button type="button" class="btn btn-primary btn-lg w-100 py-3 font-weight-bold" onclick="bookSelectedShift();">
+                        <i class="fa-solid fa-check-circle"></i> CONFIRMAR Y EMITIR CITAS
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal para Gestionar Especialidades de Médicos -->
+<div class="modal fade" id="docServicesModal" tabindex="-1" aria-labelledby="docServicesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="docServicesModalLabel">Asociar Especialidades a Profesionales</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="doc-services-form" onsubmit="event.preventDefault(); saveDoctorServices();">
+                <div class="modal-body p-4">
+                    <div class="row g-4">
+                        <!-- Combo de Médicos -->
+                        <div class="col-md-5">
+                            <label class="form-label font-weight-semibold">Seleccione Médico Profesional</label>
+                            <select id="modal-select-doc" class="form-select" size="8" onchange="onDoctorChanged();" required>
+                                <!-- Llenado dinámicamente -->
+                            </select>
+                        </div>
+                        
+                        <!-- Lista de Especialidades -->
+                        <div class="col-md-7">
+                            <label class="form-label font-weight-semibold">Especialidades / Servicios Autorizados</label>
+                            <div class="border rounded-3 p-3 bg-light overflow-auto" style="max-height: 250px;" id="modal-services-checklist">
+                                {% for s in servicios %}
+                                    <div class="form-check mb-2">
+                                        <input class="form-check-input service-chk" type="checkbox" value="{{ s.id }}" id="chk-srv-{{ s.id }}">
+                                        <label class="form-check-label" for="chk-srv-{{ s.id }}">
+                                            {{ s.nombre }}
+                                        </label>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4"><i class="fa-solid fa-save"></i> Guardar Relaciones</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let selectedPatient = null;
+    let selectedShiftId = null;
+    let doctorsList = [];
+    let docServicesModal = null;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        docServicesModal = new bootstrap.Modal(document.getElementById('docServicesModal'));
+    });
+
+    // Autocomplete Pacientes
+    const pxSearch = document.getElementById("px-search");
+    const pxAutocomplete = document.getElementById("px-autocomplete");
+
+    pxSearch.addEventListener("input", function() {
+        const query = this.value.trim();
+        if (query.length < 3) {
+            pxAutocomplete.style.display = "none";
+            return;
+        }
+
+        fetch(`/patients/search?q=${encodeURIComponent(query)}`)
+            .then(res => res.json())
+            .then(data => {
+                pxAutocomplete.innerHTML = "";
+                if (data.length === 0) {
+                    pxAutocomplete.style.display = "none";
+                    return;
+                }
+
+                data.forEach(p => {
+                    const item = document.createElement("button");
+                    item.type = "button";
+                    item.className = "list-group-item list-group-item-action border-0 py-3";
+                    item.innerHTML = `
+                        <strong>${p.full_name}</strong> <br>
+                        <small class="text-muted">DNI: ${p.document} | HCL: ${p.hcl} | ${p.financiador}</small>
+                    `;
+                    item.addEventListener("click", () => selectPatient(p));
+                    pxAutocomplete.appendChild(item);
+                });
+                pxAutocomplete.style.display = "block";
+            });
+    });
+
+    document.addEventListener("click", function(e) {
+        if (!pxSearch.contains(e.target) && !pxAutocomplete.contains(e.target)) {
+            pxAutocomplete.style.display = "none";
+        }
+    });
+
+    function selectPatient(p) {
+        selectedPatient = p;
+        pxSearch.value = p.full_name;
+        pxAutocomplete.style.display = "none";
+
+        document.getElementById("selected-px-id").value = p.id;
+        document.getElementById("lbl-px-name").innerText = p.full_name;
+        document.getElementById("lbl-px-doc").innerText = p.document;
+        document.getElementById("lbl-px-hcl").innerText = p.hcl;
+        
+        const insBadge = document.getElementById("lbl-px-ins");
+        insBadge.innerText = p.financiador;
+        if (p.financiador === "SIS") {
+            insBadge.className = "badge bg-info";
+        } else if (p.financiador === "Particular") {
+            insBadge.className = "badge bg-secondary";
+        } else {
+            insBadge.className = "badge bg-success";
+        }
+
+        document.getElementById("px-details").style.display = "block";
+        checkBookingOptionsVisible();
+        
+        Toast.fire({
+            icon: 'success',
+            title: `Paciente seleccionado: ${p.hcl}`
+        });
+    }
+
+    // Carga de Turnos
+    function loadShifts() {
+        const srvId = document.getElementById("filter-service").value;
+        const dateVal = document.getElementById("filter-date").value;
+        
+        if (!srvId) return;
+
+        const container = document.getElementById("shifts-list");
+        container.innerHTML = `<div class="text-center py-5 w-100"><div class="spinner-border text-primary" role="status"></div></div>`;
+
+        fetch(`/appointments/shifts?service_id=${srvId}&fecha=${dateVal}`)
+            .then(res => res.json())
+            .then(data => {
+                container.innerHTML = "";
+                if (data.length === 0) {
+                    container.innerHTML = `
+                        <div class="text-center py-5 text-muted w-100">
+                            <i class="fa-solid fa-calendar-xmark fa-3x mb-3 text-black-50"></i>
+                            <p>No se encontraron agendas médicas programadas en esta fecha.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                data.forEach(s => {
+                    const col = document.createElement("div");
+                    col.className = "col-md-6";
+                    
+                    const isAgotado = s.disponibles <= 0;
+                    
+                    col.innerHTML = `
+                        <div class="card shift-card cursor-pointer h-100 border rounded-3 p-3 transition" 
+                             onclick="selectShift(${s.id}, ${isAgotado})" 
+                             id="shift-${s.id}">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary">${s.turno}</span>
+                                <span class="badge ${isAgotado ? 'bg-danger' : 'bg-success'}">
+                                    ${isAgotado ? 'Agotado' : s.disponibles + ' libres'}
+                                </span>
+                            </div>
+                            <h6 class="font-weight-bold text-dark mb-1">${s.doctor}</h6>
+                            <small class="text-muted d-block mb-2">Hora: ${s.inicio} - ${s.fin}</small>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar bg-primary" role="progressbar" 
+                                     style="width: ${(s.total - s.disponibles) / s.total * 100}%"></div>
+                            </div>
+                        </div>
+                    `;
+                    container.appendChild(col);
+                });
+            });
+    }
+
+    function selectShift(shiftId, isAgotado) {
+        // Deseleccionar anteriores
+        document.querySelectorAll(".shift-card").forEach(card => {
+            card.classList.remove("border-primary", "bg-primary", "bg-opacity-10");
+        });
+
+        if (isAgotado) {
+            document.getElementById("chk-adicional").checked = true;
+            Toast.fire({
+                icon: 'warning',
+                title: 'Agenda llena: Se requiere autorización de Cupo Adicional.'
+            });
+        } else {
+            document.getElementById("chk-adicional").checked = false;
+        }
+
+        const selectedCard = document.getElementById(`shift-${shiftId}`);
+        if (selectedCard) {
+            selectedCard.classList.add("border-primary", "bg-primary", "bg-opacity-10");
+        }
+
+        selectedShiftId = shiftId;
+        checkBookingOptionsVisible();
+    }
+
+    function checkBookingOptionsVisible() {
+        if (selectedPatient && selectedShiftId) {
+            document.getElementById("booking-options-card").style.display = "block";
+        } else {
+            document.getElementById("booking-options-card").style.display = "none";
+        }
+    }
+
+    function bookSelectedShift() {
+        if (!selectedPatient || !selectedShiftId) return;
+
+        const body = new URLSearchParams();
+        body.append("patient_id", selectedPatient.id);
+        body.append("programacion_id", selectedShiftId);
+        
+        let finId = 2; // Particular por defecto
+        if (selectedPatient.financiador === "SIS") finId = 1;
+        else if (selectedPatient.financiador === "SALUDPOL") finId = 3;
+        else if (selectedPatient.financiador === "SOAT") finId = 4;
+        
+        body.append("financiador_id", finId);
+        body.append("operator_id", "1"); // demo admin
+        body.append("is_adicional", document.getElementById("chk-adicional").checked);
+        body.append("es_web", document.getElementById("chk-web").checked);
+
+        Swal.fire({
+            title: "Procesando Reserva",
+            text: "Validando reglas y registrando cupo...",
+            allowOutsideClick: false,
+            didOpen: () => {
+                Swal.showLoading();
+            }
+        });
+
+        fetch("/appointments/book", {
+            method: "POST",
+            body: body
+        })
+        .then(res => {
+            if (!res.ok) {
+                return res.json().then(err => { throw new Error(err.detail || "Error desconocido") });
+            }
+            return res.json();
+        })
+        .then(data => {
+            Swal.close();
+            if (data.status === "success") {
+                Swal.fire({
+                    title: "¡Cita Programada!",
+                    html: `
+                        <div class="text-start">
+                            <p class="mb-2"><strong>Paciente:</strong> ${selectedPatient.full_name}</p>
+                            <p class="mb-2"><strong>N° Cupo / Fila:</strong> <span class="badge bg-primary fs-6">${data.nro_cupo}</span></p>
+                            <p class="mb-2"><strong>Hora Estimada:</strong> ${data.fecha_estimada}</p>
+                            <div class="alert alert-success d-flex align-items-center gap-2 mt-3" role="alert">
+                                <i class="fa-solid fa-info-circle"></i> Se ha encolado el ticket de Archivo y enviado el SMS.
+                            </div>
+                        </div>
+                    `,
+                    icon: "success",
+                    showCancelButton: true,
+                    confirmButtonText: '<i class="fa-solid fa-file-pdf"></i> Descargar FUA',
+                    cancelButtonText: 'Cerrar',
+                    customClass: {
+                        confirmButton: 'btn btn-primary px-4 me-2',
+                        cancelButton: 'btn btn-outline-secondary px-4'
+                    },
+                    buttonsStyling: false
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        window.open(`/reports/fua/${data.appointment_id}/download`, '_blank');
+                    }
+                    pxSearch.value = "";
+                    document.getElementById("px-details").style.display = "none";
+                    selectedPatient = null;
+                    selectedShiftId = null;
+                    document.getElementById("booking-options-card").style.display = "none";
+                    loadShifts();
+                });
+            }
+        })
+        .catch(err => {
+            Swal.fire({
+                title: "Reserva Denegada",
+                text: err.message,
+                icon: "error",
+                confirmButtonText: "Aceptar",
+                customClass: {
+                    confirmButton: 'btn btn-danger px-4'
+                },
+                buttonsStyling: false
+            });
+        });
+    }
+
+    // Modal Gestión de Médicos y Especialidades
+    function openDoctorServicesModal() {
+        const selectDoc = document.getElementById("modal-select-doc");
+        selectDoc.innerHTML = "";
+        
+        // Limpiar chks
+        document.querySelectorAll(".service-chk").forEach(chk => chk.checked = false);
+
+        fetch("/appointments/professionals")
+            .then(res => res.json())
+            .then(data => {
+                doctorsList = data;
+                data.forEach(p => {
+                    const opt = document.createElement("option");
+                    opt.value = p.id;
+                    opt.innerText = p.full_name;
+                    selectDoc.appendChild(opt);
+                });
+                docServicesModal.show();
+            });
+    }
+
+    function onDoctorChanged() {
+        const selectDoc = document.getElementById("modal-select-doc");
+        const docId = parseInt(selectDoc.value);
+        const doc = doctorsList.find(p => p.id === docId);
+        
+        // Limpiar chks
+        document.querySelectorAll(".service-chk").forEach(chk => chk.checked = false);
+        
+        if (doc && doc.servicios) {
+            doc.servicios.forEach(s => {
+                const chk = document.getElementById(`chk-srv-${s.id}`);
+                if (chk) chk.checked = true;
+            });
+        }
+    }
+
+    function saveDoctorServices() {
+        const selectDoc = document.getElementById("modal-select-doc");
+        if (!selectDoc.value) {
+            Swal.fire("Aviso", "Por favor seleccione un médico profesional.", "warning");
+            return;
+        }
+
+        const docId = parseInt(selectDoc.value);
+        
+        // Obtener checkboxes marcados
+        const checkedIds = [];
+        document.querySelectorAll(".service-chk:checked").forEach(chk => {
+            checkedIds.push(chk.value);
+        });
+
+        const formData = new FormData();
+        formData.append("service_ids", checkedIds.join(","));
+
+        fetch(`/appointments/professionals/${docId}/services/sync`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                docServicesModal.hide();
+                Toast.fire({
+                    icon: 'success',
+                    title: data.message
+                });
+                
+                // Si la especialidad actualmente filtrada fue afectada, recargar
+                loadShifts();
+            } else {
+                Swal.fire("Error", data.detail || "No se pudieron actualizar los servicios.", "error");
+            }
+        });
+    }
+</script>
+<style>
+    .shift-card {
+        border: 1px solid #e2e8f0;
+        transition: all 0.2s ease;
+    }
+    .shift-card:hover {
+        border-color: var(--primary-color);
+        background-color: #f8fafc;
+    }
+    .cursor-pointer {
+        cursor: pointer;
+    }
+    .transition {
+        transition: all 0.2s ease-in-out;
+    }
+</style>
+{% endblock %}

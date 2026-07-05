@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+
+{% block title %}Control de Archivo Clínico - Hospital Quillabamba{% endblock %}
+{% block header_title %}Seguimiento de Historias Clínicas Físicas{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Panel Izquierdo: Lista de Historias Clínicas fuera de Archivo -->
+    <div class="col-lg-8">
+        <div class="card border-0 bg-white p-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-clock-rotate-left text-warning"></i> Expedientes Clínicos Activos (Fuera)</h5>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadMovements();">
+                    <i class="fa-solid fa-rotate"></i> Actualizar
+                </button>
+            </div>
+            
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>N° Historia</th>
+                            <th>Asegurado</th>
+                            <th>Destino</th>
+                            <th>Fecha de Salida</th>
+                            <th>Entregado A</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="movements-tbody">
+                        <!-- Cargado dinámicamente -->
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-4">Cargando movimientos...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Panel Derecho: Registrar Salida Física (Préstamo) -->
+    <div class="col-lg-4">
+        <div class="card border-0 bg-white p-4 h-100">
+            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-share-from-square text-primary"></i> Registrar Salida (Préstamo)</h5>
+            
+            <form id="checkout-form" onsubmit="event.preventDefault(); submitCheckout();">
+                <!-- Autocomplete Asegurado -->
+                <div class="mb-3">
+                    <label class="form-label">Buscar Paciente</label>
+                    <input type="text" id="chk-px-search" class="form-control" placeholder="DNI o Nombres..." autocomplete="off" required>
+                    <input type="hidden" id="chk-patient-id" name="patient_id">
+                    <div id="chk-px-autocomplete" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(33.3% - 40px);"></div>
+                </div>
+
+                <div id="checkout-fields" style="display: none;">
+                    <!-- Área de Destino -->
+                    <div class="mb-3">
+                        <label class="form-label">Destino Principal</label>
+                        <select name="destino" id="chk-destino" class="form-select" required>
+                            <option value="SERVICIO">CONSULTORIO / SERVICIO</option>
+                            <option value="HOSPITALIZACION">HOSPITALIZACION</option>
+                            <option value="CALIDAD">AUDITORIA DE CALIDAD</option>
+                            <option value="OTRO">OTRO DEPARTAMENTO</option>
+                        </select>
+                    </div>
+
+                    <!-- Detalle de Destino -->
+                    <div class="mb-3">
+                        <label class="form-label">Especificar Destino / Consultorio</label>
+                        <input type="text" name="detalle_destino" class="form-control" placeholder="Ejem: Consultorio de Medicina 3" required>
+                    </div>
+
+                    <!-- Nombre del que recibe en destino -->
+                    <div class="mb-3">
+                        <label class="form-label">Nombre del Responsable que Recibe</label>
+                        <input type="text" name="responsable_recepcion" class="form-control" placeholder="Ejem: Enf. Rosa Meléndez" required>
+                    </div>
+
+                    <!-- Observaciones -->
+                    <div class="mb-3">
+                        <label class="form-label">Observaciones Adicionales</label>
+                        <textarea name="observaciones" class="form-control" rows="2" placeholder="Ejem: Préstamo regular..."></textarea>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 py-2">
+                        <i class="fa-solid fa-paper-plane"></i> Procesar Salida
+                    </button>
+                </div>
+                
+                <div id="checkout-px-empty-msg" class="text-center py-4 text-muted bg-light rounded-3">
+                    <small>Seleccione un paciente para habilitar el formulario de préstamo.</small>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Inicializar carga
+    document.addEventListener("DOMContentLoaded", function() {
+        loadMovements();
+    });
+
+    // Carga de movimientos activos
+    function loadMovements() {
+        const tbody = document.getElementById("movements-tbody");
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>`;
+
+        fetch("/archive/movements?active_only=true")
+            .then(res => res.json())
+            .then(data => {
+                tbody.innerHTML = "";
+                if (data.length === 0) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-4">
+                                <i class="fa-solid fa-folder-closed fa-2x mb-2 text-black-50"></i>
+                                <p class="mb-0">No hay historias clínicas fuera del Archivo en este momento.</p>
+                            </td>
+                        </tr>
+                    `;
+                    return;
+                }
+
+                data.forEach(m => {
+                    const row = document.createElement("tr");
+                    row.innerHTML = `
+                        <td><strong>${m.hcl}</strong></td>
+                        <td>${m.patient_name} <br><small class="text-muted">DNI: ${m.document}</small></td>
+                        <td>
+                            <span class="badge bg-warning bg-opacity-10 text-warning">${m.destino}</span> <br>
+                            <small class="text-muted">${m.detalle_destino || ''}</small>
+                        </td>
+                        <td>${m.fecha_salida}</td>
+                        <td>${m.responsable_recepcion}</td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-success" onclick="checkinMovement(${m.id})">
+                                <i class="fa-solid fa-box-arrow-in-down"></i> Retorno
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            });
+    }
+
+    // Autocomplete préstamo
+    const chkSearch = document.getElementById("chk-px-search");
+    const chkAutocomplete = document.getElementById("chk-px-autocomplete");
+
+    chkSearch.addEventListener("input", function() {
+        const query = this.value.trim();
+        if (query.length < 3) {
+            chkAutocomplete.style.display = "none";
+            return;
+        }
+
+        fetch(`/patients/search?q=${encodeURIComponent(query)}`)
+            .then(res => res.json())
+            .then(data => {
+                chkAutocomplete.innerHTML = "";
+                if (data.length === 0) {
+                    chkAutocomplete.style.display = "none";
+                    return;
+                }
+
+                data.forEach(p => {
+                    const item = document.createElement("button");
+                    item.type = "button";
+                    item.className = "list-group-item list-group-item-action border-0 py-3";
+                    item.innerHTML = `
+                        <strong>${p.full_name}</strong> <br>
+                        <small class="text-muted">HCL: ${p.hcl} | DNI: ${p.document}</small>
+                    `;
+                    item.addEventListener("click", () => selectCheckoutPatient(p));
+                    chkAutocomplete.appendChild(item);
+                });
+                chkAutocomplete.style.display = "block";
+            });
+    });
+
+    document.addEventListener("click", function(e) {
+        if (!chkSearch.contains(e.target) && !chkAutocomplete.contains(e.target)) {
+            chkAutocomplete.style.display = "none";
+        }
+    });
+
+    function selectCheckoutPatient(p) {
+        document.getElementById("chk-patient-id").value = p.id;
+        chkSearch.value = `${p.hcl} - ${p.full_name}`;
+        chkAutocomplete.style.display = "none";
+        
+        document.getElementById("checkout-px-empty-msg").style.display = "none";
+        document.getElementById("checkout-fields").style.display = "block";
+    }
+
+    // Submit Préstamo
+    function submitCheckout() {
+        const formData = new FormData(document.getElementById("checkout-form"));
+        formData.append("operator_id", "1"); // demo admin
+
+        fetch("/archive/checkout", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => {
+            if (!res.ok) {
+                return res.json().then(err => { throw new Error(err.detail || "Error al procesar préstamo") });
+            }
+            return res.json();
+        })
+        .then(data => {
+            if (data.status === "success") {
+                Toast.fire({
+                    icon: 'success',
+                    title: data.message
+                });
+                // Limpiar formulario y recargar
+                document.getElementById("checkout-form").reset();
+                document.getElementById("chk-patient-id").value = "";
+                document.getElementById("checkout-fields").style.display = "none";
+                document.getElementById("checkout-px-empty-msg").style.display = "block";
+                loadMovements();
+            }
+        })
+        .catch(err => {
+            Swal.fire("Préstamo Rechazado", err.message, "error");
+        });
+    }
+
+    // Registrar Retorno (Checkin)
+    function checkinMovement(movementId) {
+        Swal.fire({
+            title: "¿Confirmar Retorno?",
+            text: "Se registrará el reingreso físico del expediente al departamento de Archivo.",
+            icon: "question",
+            showCancelButton: true,
+            confirmButtonText: "Sí, ingresar",
+            cancelButtonText: "Cancelar",
+            input: 'text',
+            inputPlaceholder: 'Observaciones de reingreso (opcional)',
+            customClass: {
+                confirmButton: 'btn btn-success px-4 me-2',
+                cancelButton: 'btn btn-outline-secondary px-4'
+            },
+            buttonsStyling: false
+        }).then((result) => {
+            if (result.isConfirmed) {
+                const body = new URLSearchParams();
+                body.append("operator_id", "1"); // demo admin
+                if (result.value) {
+                    body.append("observaciones", result.value);
+                }
+
+                fetch(`/archive/checkin/${movementId}`, {
+                    method: "POST",
+                    body: body
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        Toast.fire({
+                            icon: 'success',
+                            title: data.message
+                        });
+                        loadMovements();
+                    } else {
+                        Swal.fire("Error", data.detail || "No se pudo registrar el retorno.", "error");
+                    }
+                });
+            }
+        });
+    }
+</script>
+{% endblock %}

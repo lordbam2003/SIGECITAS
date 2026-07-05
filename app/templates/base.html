@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Sistema de Citas - Hospital Quillabamba{% endblock %}</title>
+    <!-- Bootstrap 5 Local -->
+    <link rel="stylesheet" href="/static/css/bootstrap.min.css">
+    <!-- FontAwesome Local -->
+    <link rel="stylesheet" href="/static/css/fontawesome.all.min.css">
+    <!-- SweetAlert2 Local -->
+    <link rel="stylesheet" href="/static/css/sweetalert2.min.css">
+    
+    <!-- Google Fonts: Outfit -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary-color: #4f46e5;
+            --primary-hover: #4338ca;
+            --secondary-color: #06b6d4;
+            --dark-sidebar: #0f172a;
+            --bg-light: #f8fafc;
+            --card-border-radius: 16px;
+            --font-family: 'Outfit', sans-serif;
+        }
+
+        body {
+            font-family: var(--font-family);
+            background-color: var(--bg-light);
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        /* Layout Layout */
+        .wrapper {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Sidebar Styling */
+        .sidebar {
+            width: 280px;
+            background-color: var(--dark-sidebar);
+            color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: all 0.3s ease;
+            box-shadow: 4px 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .sidebar-brand {
+            padding: 24px;
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: linear-gradient(135deg, #6366f1, #06b6d4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .sidebar-menu {
+            list-style: none;
+            padding: 20px 12px;
+            margin: 0;
+            flex-grow: 1;
+        }
+
+        .sidebar-item {
+            margin-bottom: 8px;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 16px;
+            color: #94a3b8;
+            text-decoration: none;
+            border-radius: 12px;
+            font-weight: 500;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .sidebar-link:hover, .sidebar-link.active {
+            background-color: #1e293b;
+            color: #f8fafc;
+        }
+
+        .sidebar-link.active {
+            border-left: 4px solid var(--primary-color);
+            background: linear-gradient(90deg, rgba(79, 70, 229, 0.15) 0%, rgba(30, 41, 59, 0.8) 100%);
+            color: #818cf8;
+        }
+
+        .sidebar-footer {
+            padding: 20px;
+            border-top: 1px solid #1e293b;
+            font-size: 0.85rem;
+            color: #64748b;
+        }
+
+        /* Main Content Styling */
+        .content-area {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            position: relative;
+        }
+
+        /* Header Styling */
+        .main-header {
+            background-color: #ffffff;
+            height: 70px;
+            padding: 0 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #e2e8f0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+
+        /* Card Customizations */
+        .card {
+            border: none;
+            border-radius: var(--card-border-radius);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 25px rgba(0, 0, 0, 0.06);
+        }
+
+        /* Premium Buttons */
+        .btn-primary {
+            background-color: var(--primary-color);
+            border-color: var(--primary-color);
+            border-radius: 10px;
+            padding: 10px 20px;
+            font-weight: 500;
+        }
+
+        .btn-primary:hover {
+            background-color: var(--primary-hover);
+            border-color: var(--primary-hover);
+        }
+
+        .btn-secondary {
+            border-radius: 10px;
+            padding: 10px 20px;
+        }
+
+        /* Form Controls */
+        .form-control, .form-select {
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            padding: 10px 14px;
+        }
+
+        .form-control:focus, .form-select:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+    <div class="wrapper">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div>
+                <div class="sidebar-brand">
+                    <i class="fa-solid fa-hospital-user"></i>
+                    <span>SISCITAS HQ</span>
+                </div>
+                <ul class="sidebar-menu">
+                    <li class="sidebar-item">
+                        <a href="/web/dashboard" class="sidebar-link {% if active_menu == 'dashboard' %}active{% endif %}">
+                            <i class="fa-solid fa-chart-line"></i>
+                            <span>Dashboard</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/admission" class="sidebar-link {% if active_menu == 'admission' %}active{% endif %}">
+                            <i class="fa-solid fa-id-card"></i>
+                            <span>Admisión / Asegurados</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/booking" class="sidebar-link {% if active_menu == 'booking' %}active{% endif %}">
+                            <i class="fa-solid fa-calendar-check"></i>
+                            <span>Programar Citas</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/archive" class="sidebar-link {% if active_menu == 'archive' %}active{% endif %}">
+                            <i class="fa-solid fa-folder-open"></i>
+                            <span>Archivo (Historias)</span>
+                        </a>
+                    </li>
+                    {% if 'gestionar_convenios' in request.session.get('permissions', []) %}
+                    <li class="sidebar-item">
+                        <a href="/web/admin/financiadores" class="sidebar-link {% if active_menu == 'financiadores' %}active{% endif %}">
+                            <i class="fa-solid fa-handshake"></i>
+                            <span>Financiadores</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    
+                    {% if 'gestionar_usuarios' in request.session.get('permissions', []) %}
+                    <li class="sidebar-item">
+                        <a href="/web/admin/users" class="sidebar-link {% if active_menu == 'users' %}active{% endif %}">
+                            <i class="fa-solid fa-users-gear"></i>
+                            <span>Usuarios y Roles</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    
+                    {% if 'aprobar_primera_atencion' in request.session.get('permissions', []) %}
+                    <li class="sidebar-item">
+                        <a href="/web/admin/referencias" class="sidebar-link {% if active_menu == 'referencias' %}active{% endif %}">
+                            <i class="fa-solid fa-file-medical"></i>
+                            <span>Bandeja Referencias</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </div>
+            
+            <div class="sidebar-footer">
+                <div>Hospital Quillabamba</div>
+                <div class="text-muted" style="font-size: 0.75rem;">Fase 1 - Reingeniería v1.0</div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="content-area">
+            <!-- Header -->
+            <header class="main-header">
+                <div class="page-title-container">
+                    <h4 class="mb-0 font-weight-bold text-dark">{% block header_title %}Panel Principal{% endblock %}</h4>
+                </div>
+                <div class="user-profile">
+                    <span class="text-muted d-none d-md-inline" style="font-size: 0.9rem;">Operador: <strong>{{ request.session.get('username', 'Administrador') }} ({{ request.session.get('role', 'Invitado') }})</strong></span>
+                    <div class="user-avatar">
+                        {{ request.session.get('username', 'A')[0].upper() }}
+                    </div>
+                    <a href="/web/logout" class="btn btn-sm btn-outline-secondary border-0 ms-2" title="Cerrar Sesión">
+                        <i class="fa-solid fa-power-off text-danger"></i>
+                    </a>
+                </div>
+            </header>
+
+            <!-- Body Content -->
+            <div class="p-4 flex-grow-1">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+    <!-- Bootstrap Bundle JS Local -->
+    <script src="/static/js/bootstrap.bundle.min.js"></script>
+    <!-- SweetAlert2 Local -->
+    <script src="/static/js/sweetalert2.all.min.js"></script>
+    <!-- FontAwesome JS Local (opcional si es necesario) -->
+    <script>
+        // Configuración global de Toasts elegantes con barra de progreso
+        const Toast = Swal.mixin({
+            toast: true,
+            position: 'top-end',
+            showConfirmButton: false,
+            timer: 3000,
+            timerProgressBar: true,
+            didOpen: (toast) => {
+                toast.addEventListener('mouseenter', Swal.stopTimer)
+                toast.addEventListener('mouseleave', Swal.resumeTimer)
+            }
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

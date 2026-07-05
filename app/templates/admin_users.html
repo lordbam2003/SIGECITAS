@@ -1,0 +1,517 @@
+{% extends "base.html" %}
+
+{% block title %}Administración de Accesos - Hospital Quillabamba{% endblock %}
+
+{% block header_title %}Gestión de Seguridad (RBAC){% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <!-- Navegación por Pestañas -->
+        <ul class="nav nav-pills mb-4 bg-white p-2 shadow-sm" id="adminTabs" role="tablist" style="border-radius: 12px; max-width: fit-content;">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active px-4 py-2 font-weight-bold" id="users-tab" data-bs-toggle="tab" data-bs-target="#users-pane" type="button" role="tab" aria-controls="users-pane" aria-selected="true" style="border-radius: 10px;">
+                    <i class="fa-solid fa-users me-1"></i> Usuarios
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link px-4 py-2 font-weight-bold ms-2" id="roles-tab" data-bs-toggle="tab" data-bs-target="#roles-pane" type="button" role="tab" aria-controls="roles-pane" aria-selected="false" style="border-radius: 10px;">
+                    <i class="fa-solid fa-shield-halved me-1"></i> Roles y Permisos
+                </button>
+            </li>
+        </ul>
+
+        <!-- Contenido de las Pestañas -->
+        <div class="tab-content" id="adminTabsContent">
+            <!-- PESTAÑA: USUARIOS -->
+            <div class="tab-pane fade show active" id="users-pane" role="tabpanel" aria-labelledby="users-tab">
+                <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <div>
+                                <h5 class="font-weight-bold text-dark mb-1">Catálogo de Usuarios del Sistema</h5>
+                                <p class="text-muted small mb-0">Gestione las cuentas de operadores, asigne roles y controle el estado activo de acceso.</p>
+                            </div>
+                            <button class="btn btn-primary px-4 py-2" style="border-radius: 10px;" onclick="openUserModal()">
+                                <i class="fa-solid fa-user-plus me-1"></i> Nuevo Usuario
+                            </button>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle">
+                                <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                                    <tr>
+                                        <th>Usuario</th>
+                                        <th>Email</th>
+                                        <th>Rol Asignado</th>
+                                        <th>Estado</th>
+                                        <th class="text-end" style="width: 180px;">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody style="font-size: 0.9rem;">
+                                    {% for u in users %}
+                                    <tr>
+                                        <td>
+                                            <div class="d-flex align-items-center">
+                                                <div class="avatar bg-light text-primary rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; font-weight: bold;">
+                                                    {{ u.username[:2].upper() }}
+                                                </div>
+                                                <div>
+                                                    <strong class="text-dark">{{ u.username }}</strong>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td>{{ u.email or 'Sin email' }}</td>
+                                        <td>
+                                            {% if u.roles %}
+                                                {% for role in u.roles %}
+                                                    <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2" style="border-radius: 20px;">{{ role.name }}</span>
+                                                {% endfor %}
+                                            {% else %}
+                                                <span class="badge bg-warning bg-opacity-10 text-warning px-3 py-2" style="border-radius: 20px;">SIN ROL</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if u.active %}
+                                                <span class="badge bg-success px-3 py-2" style="border-radius: 20px;">ACTIVO</span>
+                                            {% else %}
+                                                <span class="badge bg-secondary px-3 py-2" style="border-radius: 20px;">INACTIVO</span>
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Usuario" 
+                                                    onclick="openUserModal({{ u.id }}, '{{ u.username }}', '{{ u.email or '' }}', {{ u.active|lower }}, '{{ u.roles[0].name if u.roles else '' }}')">
+                                                <i class="fa-solid fa-user-pen"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-warning border-0 p-2 ms-1" title="Cambiar Contraseña" 
+                                                    onclick="openPasswordModal({{ u.id }}, '{{ u.username }}')">
+                                                <i class="fa-solid fa-key"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                    {% else %}
+                                    <tr>
+                                        <td colspan="5" class="text-center py-4 text-muted">No hay usuarios registrados.</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PESTAÑA: ROLES Y PERMISOS -->
+            <div class="tab-pane fade" id="roles-pane" role="tabpanel" aria-labelledby="roles-tab">
+                <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <div>
+                                <h5 class="font-weight-bold text-dark mb-1">Roles de Usuario y Permisos Definidos</h5>
+                                <p class="text-muted small mb-0">Configure los roles del sistema y asigne privilegios de tareas específicas a cada rol.</p>
+                            </div>
+                            <button class="btn btn-primary px-4 py-2" style="border-radius: 10px;" onclick="openRoleModal()">
+                                <i class="fa-solid fa-shield-plus me-1"></i> Nuevo Rol
+                            </button>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle">
+                                <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                                    <tr>
+                                        <th style="width: 150px;">Nombre Rol</th>
+                                        <th>Descripción</th>
+                                        <th>Permisos Asignados</th>
+                                        <th class="text-end" style="width: 120px;">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody style="font-size: 0.9rem;">
+                                    {% for r in roles %}
+                                    <tr>
+                                        <td><span class="badge bg-dark px-3 py-2" style="border-radius: 6px; font-weight: bold; letter-spacing: 0.5px;">{{ r.name }}</span></td>
+                                        <td><strong>{{ r.description or 'Sin descripción' }}</strong></td>
+                                        <td>
+                                            {% if r.permissions %}
+                                                {% for p in r.permissions.split(',') %}
+                                                    <span class="badge bg-secondary bg-opacity-10 text-secondary px-2 py-1 me-1 mb-1" style="font-size: 0.75rem;">{{ p }}</span>
+                                                {% endfor %}
+                                            {% else %}
+                                                <span class="text-muted small">Ninguno (Acceso Básico)</span>
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Rol y Permisos" 
+                                                    onclick="openRoleModal({{ r.id }}, '{{ r.name }}', '{{ r.description or '' }}', '{{ r.permissions }}')">
+                                                <i class="fa-solid fa-pen-to-square"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                    {% else %}
+                                    <tr>
+                                        <td colspan="4" class="text-center py-4 text-muted">No hay roles registrados.</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Registrar/Editar Usuario -->
+<div class="modal fade" id="userModal" tabindex="-1" aria-labelledby="userModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="userModalLabel">Registrar Usuario</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="user-form" onsubmit="event.preventDefault(); saveUser();">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Nombre de Usuario <span class="text-danger">*</span></label>
+                        <input type="text" id="usr-username" name="username" class="form-control" placeholder="Ejem: mgarcia" required autocomplete="off">
+                    </div>
+                    
+                    <div class="mb-3" id="password-field-container">
+                        <label class="form-label font-weight-bold">Contraseña <span class="text-danger">*</span></label>
+                        <input type="password" id="usr-password" name="password" class="form-control" placeholder="Ingrese contraseña" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Correo Electrónico</label>
+                        <input type="email" id="usr-email" name="email" class="form-control" placeholder="Ejem: mgarcia@minsa.gob.pe" autocomplete="off">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Rol de Acceso <span class="text-danger">*</span></label>
+                        <select id="usr-role" name="role_name" class="form-select" required>
+                            <option value="">Seleccione rol...</option>
+                            {% for role in roles %}
+                                <option value="{{ role.name }}">{{ role.name }} - {{ role.description }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3 form-check form-switch" id="active-field-container" style="display:none;">
+                        <input class="form-check-input" type="checkbox" id="usr-active" name="active" value="true" checked>
+                        <label class="form-check-label font-weight-bold" for="usr-active">Usuario Activo</label>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-save-user"><i class="fa-solid fa-save"></i> Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Cambiar Contraseña -->
+<div class="modal fade" id="passwordModal" tabindex="-1" aria-labelledby="passwordModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="passwordModalLabel">Cambiar Contraseña</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="password-form" onsubmit="event.preventDefault(); resetPassword();">
+                <input type="hidden" id="pass-user-id">
+                <div class="modal-body p-4">
+                    <p class="text-muted small">Establezca una nueva contraseña de acceso para el usuario <strong id="pass-username-label"></strong>.</p>
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Nueva Contraseña <span class="text-danger">*</span></label>
+                        <input type="password" id="pass-new-password" class="form-control" placeholder="Ingrese nueva contraseña" required minlength="4">
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;"><i class="fa-solid fa-key"></i> Restablecer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Registrar/Editar Rol -->
+<div class="modal fade" id="roleModal" tabindex="-1" aria-labelledby="roleModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="roleModalLabel">Registrar Rol</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="role-form" onsubmit="event.preventDefault(); saveRole();">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Nombre del Rol <span class="text-danger">*</span></label>
+                        <input type="text" id="role-name" name="name" class="form-control" placeholder="Ejem: SUPERVISOR" required autocomplete="off">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Descripción del Rol <span class="text-danger">*</span></label>
+                        <input type="text" id="role-description" name="description" class="form-control" placeholder="Ejem: Supervisor del área de referencias" required autocomplete="off">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold d-block mb-2">Permisos del Rol</label>
+                        
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="gestionar_usuarios" id="perm-users">
+                            <label class="form-check-label" for="perm-users">
+                                <strong>gestionar_usuarios</strong>
+                                <span class="d-block text-muted small">Creación, edición y borrado de accesos de operadores.</span>
+                            </label>
+                        </div>
+                        
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="gestionar_convenios" id="perm-convs">
+                            <label class="form-check-label" for="perm-convs">
+                                <strong>gestionar_convenios</strong>
+                                <span class="d-block text-muted small">Registrar y anular cartas de garantía y convenios.</span>
+                            </label>
+                        </div>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="gestionar_archivo" id="perm-archive">
+                            <label class="form-check-label" for="perm-archive">
+                                <strong>gestionar_archivo</strong>
+                                <span class="d-block text-muted small">Controlar la salida e ingreso físico de historias clínicas.</span>
+                            </label>
+                        </div>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="gestionar_historias" id="perm-historias">
+                            <label class="form-check-label" for="perm-historias">
+                                <strong>gestionar_historias</strong>
+                                <span class="d-block text-muted small">Crear, actualizar y gestionar fichas e historias clínicas de pacientes.</span>
+                            </label>
+                        </div>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="aprobar_primera_atencion" id="perm-first">
+                            <label class="form-check-label" for="perm-first">
+                                <strong>aprobar_primera_atencion</strong>
+                                <span class="d-block text-muted small">Autorizar la primera cita de hojas de referencia del SIS.</span>
+                            </label>
+                        </div>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="registrar_citas_adicionales" id="perm-extra">
+                            <label class="form-check-label" for="perm-extra">
+                                <strong>registrar_citas_adicionales</strong>
+                                <span class="d-block text-muted small">Agendar citas sobrepasando el cupo límite ordinario del médico.</span>
+                            </label>
+                        </div>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input perm-chk" type="checkbox" name="permissions" value="ver_agenda" id="perm-view">
+                            <label class="form-check-label" for="perm-view">
+                                <strong>ver_agenda</strong>
+                                <span class="d-block text-muted small">Visualizar agendas y turnos programados (médicos).</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-save-role"><i class="fa-solid fa-save"></i> Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let userModal = null;
+    let passwordModal = null;
+    let roleModal = null;
+    let isEditMode = false;
+    let isRoleEditMode = false;
+    let currentUserId = null;
+    let currentRoleId = null;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        userModal = new bootstrap.Modal(document.getElementById('userModal'));
+        passwordModal = new bootstrap.Modal(document.getElementById('passwordModal'));
+        roleModal = new bootstrap.Modal(document.getElementById('roleModal'));
+    });
+
+    function openUserModal(id = null, username = null, email = null, active = true, role = null) {
+        const form = document.getElementById("user-form");
+        form.reset();
+        
+        if (id) {
+            isEditMode = true;
+            currentUserId = id;
+            document.getElementById("userModalLabel").innerText = "Editar Usuario";
+            document.getElementById("usr-username").value = username;
+            document.getElementById("usr-username").setAttribute("readonly", "true");
+            document.getElementById("usr-email").value = email;
+            document.getElementById("usr-role").value = role;
+            document.getElementById("usr-active").checked = active;
+            
+            document.getElementById("password-field-container").style.display = "none";
+            document.getElementById("usr-password").removeAttribute("required");
+            document.getElementById("active-field-container").style.display = "block";
+        } else {
+            isEditMode = false;
+            currentUserId = null;
+            document.getElementById("userModalLabel").innerText = "Registrar Nuevo Usuario";
+            document.getElementById("usr-username").removeAttribute("readonly");
+            
+            document.getElementById("password-field-container").style.display = "block";
+            document.getElementById("usr-password").setAttribute("required", "true");
+            document.getElementById("active-field-container").style.display = "none";
+        }
+        userModal.show();
+    }
+
+    function saveUser() {
+        const form = document.getElementById("user-form");
+        const formData = new FormData(form);
+        
+        if (!isEditMode) {
+            formData.append("active", "true");
+        } else {
+            const activeChk = document.getElementById("usr-active");
+            formData.set("active", activeChk.checked ? "true" : "false");
+        }
+
+        const url = isEditMode ? `/web/admin/users/${currentUserId}/update` : `/web/admin/users/create`;
+
+        fetch(url, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                userModal.hide();
+                Swal.fire({
+                    title: "¡Completado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo procesar la solicitud.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
+    function openPasswordModal(id, username) {
+        document.getElementById("pass-user-id").value = id;
+        document.getElementById("pass-username-label").innerText = username;
+        document.getElementById("pass-new-password").value = "";
+        passwordModal.show();
+    }
+
+    function resetPassword() {
+        const userId = document.getElementById("pass-user-id").value;
+        const newPassword = document.getElementById("pass-new-password").value;
+        
+        const formData = new FormData();
+        formData.append("password", newPassword);
+
+        fetch(`/web/admin/users/${userId}/reset-password`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                passwordModal.hide();
+                Swal.fire({
+                    title: "¡Listo!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                });
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo cambiar la contraseña.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
+    // GESTIÓN DE ROLES Y PERMISOS
+    function openRoleModal(id = null, name = null, description = null, permissions = "") {
+        const form = document.getElementById("role-form");
+        form.reset();
+        
+        // Desmarcar todos los checkboxes de permisos
+        document.querySelectorAll(".perm-chk").forEach(chk => chk.checked = false);
+
+        if (id) {
+            isRoleEditMode = true;
+            currentRoleId = id;
+            document.getElementById("roleModalLabel").innerText = "Editar Rol y Permisos";
+            document.getElementById("role-name").value = name;
+            document.getElementById("role-name").setAttribute("readonly", "true");
+            document.getElementById("role-description").value = description;
+
+            // Marcar los checkboxes correspondientes
+            if (permissions) {
+                const permList = permissions.split(",");
+                permList.forEach(p => {
+                    const chk = document.querySelector(`.perm-chk[value="${p.trim()}"]`);
+                    if (chk) chk.checked = true;
+                });
+            }
+        } else {
+            isRoleEditMode = false;
+            currentRoleId = null;
+            document.getElementById("roleModalLabel").innerText = "Registrar Nuevo Rol";
+            document.getElementById("role-name").removeAttribute("readonly");
+        }
+        roleModal.show();
+    }
+
+    function saveRole() {
+        const form = document.getElementById("role-form");
+        const formData = new FormData(form);
+
+        const url = isRoleEditMode ? `/web/admin/roles/${currentRoleId}/update` : `/web/admin/roles/create`;
+
+        fetch(url, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                roleModal.hide();
+                Swal.fire({
+                    title: "¡Completado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo procesar la solicitud.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error al intentar guardar el rol.", "error");
+        });
+    }
+</script>
+{% endblock %}

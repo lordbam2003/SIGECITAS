@@ -1,0 +1,903 @@
+{% extends "base.html" %}
+
+{% block title %}Admisión y Asegurados - Hospital Quillabamba{% endblock %}
+{% block header_title %}Admisión y Gestión de Convenios{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Panel Izquierdo: Buscador de Pacientes y Ficha de Filiación -->
+    <div class="col-lg-6">
+        <div class="card border-0 bg-white p-4 mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-user-search text-primary"></i> Buscar Asegurado / Paciente</h5>
+                <button type="button" class="btn btn-sm btn-primary" onclick="openPatientModal(null)">
+                    <i class="fa-solid fa-user-plus"></i> Registrar Paciente
+                </button>
+            </div>
+            
+            <div class="mb-4">
+                <div class="input-group">
+                    <span class="input-group-text bg-light border-0"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                    <input type="text" id="search-input" class="form-control bg-light border-0" placeholder="Ingrese DNI, HCL o nombres..." autocomplete="off">
+                </div>
+                <div id="autocomplete-results" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(50% - 24px);"></div>
+            </div>
+
+            <!-- Ficha del Paciente Seleccionado -->
+            <div id="patient-details-card" style="display: none;">
+                <div class="border rounded-3 p-3 bg-light bg-opacity-50 mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h6 class="mb-0 text-primary font-weight-bold">Filiación del Asegurado</h6>
+                        <div class="d-flex align-items-center gap-2">
+                            <span id="patient-hcl" class="badge bg-primary"></span>
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;" onclick="openPatientModal(selectedPatientId)">
+                                <i class="fa-solid fa-user-pen"></i> Editar
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="small text-muted mb-0">Paciente</label>
+                            <div id="patient-name" class="font-weight-bold"></div>
+                        </div>
+                        <div class="col-6">
+                            <label class="small text-muted mb-0">N° Documento</label>
+                            <div id="patient-document"></div>
+                        </div>
+                        <div class="col-6">
+                            <label class="small text-muted mb-0">Fecha de Nacimiento</label>
+                            <div id="patient-dob"></div>
+                        </div>
+                        <div class="col-6">
+                            <label class="small text-muted mb-0">Sexo</label>
+                            <div id="patient-sex"></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="small text-muted mb-0">Seguro / Financiador Actual</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <span id="patient-insurance" class="badge bg-success"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="no-patient-msg" class="text-center py-5 text-muted">
+                <i class="fa-solid fa-id-card fa-3x mb-3 text-black-50"></i>
+                <p>Busque y seleccione un paciente para gestionar sus referencias y cartas de garantía.</p>
+            </div>
+        </div>
+
+        <!-- Panel de Convenios Activos del Paciente -->
+        <div id="patient-agreements-panel" class="card border-0 bg-white p-4" style="display: none;">
+            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-clock-history text-secondary"></i> Historial de Seguro y Convenios</h5>
+            
+            <div class="table-responsive">
+                <table class="table table-hover align-middle" style="font-size: 0.85rem;">
+                    <thead class="table-light">
+                        <tr>
+                            <th>N° Documento / Carta</th>
+                            <th>Financiador</th>
+                            <th>Límite / Detalle</th>
+                            <th>Cupos (A/U)</th>
+                            <th>Estado</th>
+                            <th class="text-end">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="agreements-tbody">
+                        <!-- Cargado dinámicamente -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Panel Derecho: Registrar Referencias y Cartas de Garantía -->
+    <div class="col-lg-6">
+        <div class="card border-0 bg-white p-4 h-100">
+            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-shield-halved text-success"></i> Registrar Acreditación / Cobertura</h5>
+            
+            <!-- Tabs -->
+            <ul class="nav nav-pills mb-3" id="pills-tab" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="tab-sis-tab" data-bs-toggle="pill" data-bs-target="#tab-sis" type="button" role="tab"><i class="fa-solid fa-file-invoice"></i> Hoja Referencia (SIS)</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="tab-convenio-tab" data-bs-toggle="pill" data-bs-target="#tab-convenio" type="button" role="tab"><i class="fa-solid fa-file-contract"></i> Garantías (Convenio)</button>
+                </li>
+            </ul>
+            
+            <div class="tab-content" id="pills-tabContent">
+                <!-- Tab SIS: Hoja de Referencia -->
+                <div class="tab-pane fade show active" id="tab-sis" role="tabpanel">
+                    <form id="ref-form" onsubmit="event.preventDefault(); saveReferencia();">
+                        <input type="hidden" name="patient_id" class="selected-patient-id">
+                        <div class="mb-3">
+                            <label class="form-label">Número de Hoja de Referencia</label>
+                            <input type="text" name="numero_referencia" class="form-control" placeholder="Ejem: 00024587" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Código IPRESS de Origen</label>
+                            <input type="text" name="codigo_ipress_origen" class="form-control" placeholder="Ejem: 00002421" required>
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Fecha de Emisión</label>
+                                <input type="date" name="fecha_emision" class="form-control" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Especialidad de Destino</label>
+                                <select name="id_servicio_destino" class="form-select" required>
+                                    <option value="">Seleccione...</option>
+                                    {% for s in servicios %}
+                                        <option value="{{ s.id }}">{{ s.nombre }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Diagnóstico CIE-10 Principal</label>
+                            <input type="text" name="diagnostico_cie10" class="form-control" placeholder="Ejem: K35.9" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100" id="btn-save-ref" disabled>
+                            <i class="fa-solid fa-save"></i> Guardar Referencia
+                        </button>
+                    </form>
+                </div>
+                
+                <!-- Tab Convenio: Cartas de Garantía -->
+                <div class="tab-pane fade" id="tab-convenio" role="tabpanel">
+                    <form id="convenio-form" onsubmit="event.preventDefault(); saveCartaGarantia();">
+                        <input type="hidden" name="patient_id" class="selected-patient-id">
+                        <div class="mb-3">
+                            <label class="form-label">Financiador Convenio</label>
+                            <select name="id_financiador" class="form-select" required>
+                                <option value="">Seleccione...</option>
+                                <option value="8">SANIDAD PNP (SALUDPOL)</option>
+                                <option value="4">S.O.A.T</option>
+                                <option value="5">SANIDAD F.A.P</option>
+                                <option value="6">SANIDAD NAVAL</option>
+                                <option value="7">SANIDAD EP</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Número de Carta de Garantía</label>
+                            <input type="text" name="numero_carta_garantia" class="form-control" placeholder="Ejem: CG-2026-0041" required>
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Fecha de Emisión</label>
+                                <input type="date" name="fecha_emision" class="form-control" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Fecha Límite / Vencimiento</label>
+                                <input type="date" name="fecha_limite" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Cupos Autorizados</label>
+                                <input type="number" name="cupos_autorizados" class="form-control" min="1" max="50" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Especialidad Coberturada</label>
+                                <select name="id_servicio" class="form-select" required>
+                                    <option value="">Seleccione...</option>
+                                    {% for s in servicios %}
+                                        <option value="{{ s.id }}">{{ s.nombre }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-success w-100" id="btn-save-convenio" disabled>
+                            <i class="fa-solid fa-save"></i> Registrar Carta de Garantía
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de Pacientes (Alta y Edición) -->
+<div class="modal fade" id="patientModal" tabindex="-1" aria-labelledby="patientModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="patientModalLabel">Registrar Paciente</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="patient-form" onsubmit="event.preventDefault(); savePatient();">
+                <div class="modal-body p-4" style="max-height: 70vh; overflow-y: auto;">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Tipo de Documento <span class="text-danger">*</span></label>
+                            <select id="pat-tipo-doc" name="id_tipo_documento" class="form-select" required>
+                                <option value="1">DNI - DOCUMENTO NACIONAL DE IDENTIDAD</option>
+                                <option value="2">CE - CARNET DE EXTRANJERÍA</option>
+                                <option value="3">PASS - PASAPORTE</option>
+                                <option value="4">DIE - DOCUMENTO DE IDENTIDAD EXTRANJERO</option>
+                                <option value="5">S/ DOCUMENTO - SIN DOCUMENTO</option>
+                                <option value="6">CNV - CERTIFICADO DE NACIDO VIVO</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Número de Documento <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <input type="text" id="pat-documento" name="numero_documento" class="form-control" placeholder="Ejem: 44335195" required>
+                                <button class="btn btn-outline-primary" type="button" id="btn-search-cache" title="Consultar padrón rápido">
+                                    <i class="fa-solid fa-magnifying-glass"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-4">
+                            <label class="form-label">Nombres <span class="text-danger">*</span></label>
+                            <input type="text" id="pat-nombres" name="nombres" class="form-control" required autocomplete="off">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Apellido Paterno <span class="text-danger">*</span></label>
+                            <input type="text" id="pat-paterno" name="apellido_paterno" class="form-control" required autocomplete="off">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Apellido Materno <span class="text-danger">*</span></label>
+                            <input type="text" id="pat-materno" name="apellido_materno" class="form-control" required autocomplete="off">
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label">Fecha de Nacimiento <span class="text-danger">*</span></label>
+                            <input type="date" id="pat-fecnac" name="fecha_nacimiento" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Sexo <span class="text-danger">*</span></label>
+                            <select id="pat-sexo" name="sexo" class="form-select" required>
+                                <option value="M">Masculino</option>
+                                <option value="F">Femenino</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Financiador Inicial <span class="text-danger">*</span></label>
+                            <select id="pat-financiador" name="id_financiador" class="form-select" required>
+                                <option value="1">Particular (USUARIO)</option>
+                                <option value="2">S.I.S - Seguro Integral de Salud</option>
+                                <option value="3">ESSALUD</option>
+                                <option value="4">S.O.A.T</option>
+                                <option value="5">SANIDAD F.A.P</option>
+                                <option value="6">SANIDAD NAVAL</option>
+                                <option value="7">SANIDAD EP</option>
+                                <option value="8">SANIDAD PNP (SALUDPOL)</option>
+                                <option value="9">PRIVADOS</option>
+                                <option value="10">OTROS</option>
+                                <option value="11">EXONERADO</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">N° de Seguro / Afiliación (Opcional)</label>
+                            <input type="text" id="pat-seguro" name="numero_seguro" class="form-control" placeholder="Ejem: SIS-11391207">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Domicilio Actual</label>
+                            <input type="text" id="pat-domicilio" name="domicilio_actual" class="form-control" placeholder="Ejem: Av. Principal 123 - Quillabamba">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">N° Historia Clínica (Opcional)</label>
+                            <input type="text" id="pat-hcl" name="nro_historia_clinica" class="form-control" placeholder="Dejar vacío para autogenerar">
+                        </div>
+                        
+                        <!-- Sección: Datos Adicionales de Historia Clínica -->
+                        <div class="col-12 border-top pt-3 mt-3">
+                            <h6 class="font-weight-bold text-secondary mb-2"><i class="fa-solid fa-file-medical"></i> Datos Adicionales de Historia Clínica</h6>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label">Domicilio de Procedencia</label>
+                            <input type="text" id="pat-domicilio-procedencia" name="domicilio_procedencia" class="form-control" placeholder="Ejem: Distrito de Vilcabamba">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Teléfono / Celular</label>
+                            <input type="text" id="pat-telefono" name="telefono" class="form-control" placeholder="Ejem: 987654321">
+                        </div>
+                        
+                        <div class="col-md-4">
+                            <label class="form-label">Estado Civil</label>
+                            <select id="pat-estado-civil" name="estado_civil" class="form-select">
+                                <option value="">Seleccione...</option>
+                                <option value="SOLTERO">SOLTERO(A)</option>
+                                <option value="CASADO">CASADO(A)</option>
+                                <option value="VIUDO">VIUDO(A)</option>
+                                <option value="DIVORCIADO">DIVORCIADO(A)</option>
+                                <option value="CONVIVIENTE">CONVIVIENTE</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Grado de Instrucción</label>
+                            <input type="text" id="pat-grado-instruccion" name="grado_instruccion" class="form-control" placeholder="Ejem: Secundaria Completa">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Ocupación</label>
+                            <input type="text" id="pat-ocupacion" name="ocupacion" class="form-control" placeholder="Ejem: Agricultor, Estudiante">
+                        </div>
+                        
+                        <div class="col-md-4">
+                            <label class="form-label">Religión</label>
+                            <input type="text" id="pat-religion" name="religion" class="form-control" placeholder="Ejem: Católico, Evangélico">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Grupo Sanguíneo</label>
+                            <select id="pat-grupo-sanguineo" name="grupo_sanguineo" class="form-select">
+                                <option value="">Seleccione...</option>
+                                <option value="O">Grupo O</option>
+                                <option value="A">Grupo A</option>
+                                <option value="B">Grupo B</option>
+                                <option value="AB">Grupo AB</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Factor Rh</label>
+                            <select id="pat-factor-rh" name="factor_rh" class="form-select">
+                                <option value="">Seleccione...</option>
+                                <option value="+">Positivo (+)</option>
+                                <option value="-">Negativo (-)</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-8">
+                            <label class="form-label">Nombre del Acompañante</label>
+                            <input type="text" id="pat-acompanante-nombre" name="acompanante_nombre" class="form-control" placeholder="Nombre completo del familiar/acompañante">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">DNI del Acompañante</label>
+                            <input type="text" id="pat-acompanante-dni" name="acompanante_dni" class="form-control" maxlength="8" placeholder="DNI (8 dígitos)">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4"><i class="fa-solid fa-save"></i> Guardar Paciente</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Editar Convenio (Garantía) -->
+<div class="modal fade" id="convenioEditModal" tabindex="-1" aria-labelledby="convenioEditModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="convenioEditModalLabel">Editar Carta de Garantía</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="convenio-edit-form" onsubmit="event.preventDefault(); saveEditedConvenio();">
+                <input type="hidden" id="edit-conv-id">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label">Fecha de Vencimiento / Límite</label>
+                        <input type="date" id="edit-conv-limite" class="form-control" required>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Cupos Autorizados</label>
+                            <input type="number" id="edit-conv-autorizados" class="form-control" min="1" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Cupos Usados</label>
+                            <input type="number" id="edit-conv-usados" class="form-control" min="0" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Estado</label>
+                        <select id="edit-conv-estado" class="form-select" required>
+                            <option value="ACTIVO">ACTIVO</option>
+                            <option value="AGOTADO">AGOTADO</option>
+                            <option value="VENCIDO">VENCIDO</option>
+                            <option value="ANULADO">ANULADO</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success px-4"><i class="fa-solid fa-save"></i> Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let selectedPatientId = null;
+    let patModal = null;
+    let convModal = null;
+    let editMode = false;
+    let currentEditPatientId = null;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        patModal = new bootstrap.Modal(document.getElementById('patientModal'));
+        convModal = new bootstrap.Modal(document.getElementById('convenioEditModal'));
+
+        const patTipoDoc = document.getElementById("pat-tipo-doc");
+        const patDocumento = document.getElementById("pat-documento");
+        const patDocLabel = patDocumento.closest('.col-md-6').querySelector('.form-label');
+
+        patTipoDoc.addEventListener("change", function() {
+            const val = this.value;
+            const seguroInput = document.getElementById("pat-seguro");
+            const seguroLabel = seguroInput.previousElementSibling;
+            const financiadorSelect = document.getElementById("pat-financiador");
+
+            if (val === "5") { // S/ DOCUMENTO - SIN DOCUMENTO
+                patDocLabel.innerText = "Número de Documento (Autogenerado)";
+                patDocumento.value = "AUTOGENERADO";
+                patDocumento.setAttribute("readonly", "true");
+                patDocumento.removeAttribute("required");
+                
+                seguroLabel.innerText = "N° de Seguro / Afiliación (Opcional)";
+                seguroInput.placeholder = "Ejem: E-11391207 o deje vacío";
+                seguroInput.removeAttribute("required");
+            } else {
+                patDocLabel.innerHTML = 'Número de Documento <span class="text-danger">*</span>';
+                if (patDocumento.value === "AUTOGENERADO") {
+                    patDocumento.value = "";
+                }
+                patDocumento.removeAttribute("readonly");
+                patDocumento.setAttribute("required", "required");
+                patDocumento.placeholder = "Ejem: 44335195";
+
+                seguroLabel.innerText = "N° de Seguro (Opcional)";
+                seguroInput.placeholder = "Ejem: SIS-11391207";
+                seguroInput.removeAttribute("required");
+            }
+        });
+
+        // Búsqueda rápida en caché externa (DNI/CE)
+        const btnSearchCache = document.getElementById("btn-search-cache");
+        btnSearchCache.addEventListener("click", function() {
+            const docVal = patDocumento.value.trim();
+            const docTypeVal = patTipoDoc.value;
+
+            if (docTypeVal !== "1" && docTypeVal !== "2") {
+                Swal.fire({
+                    title: "Búsqueda Rápida",
+                    text: "La búsqueda rápida solo está disponible para DNI y CE (Carnet de Extranjería).",
+                    icon: "info",
+                    customClass: {
+                        confirmButton: 'btn btn-primary px-4'
+                    }
+                });
+                return;
+            }
+
+            if (docVal.length < 3) {
+                Toast.fire({
+                    icon: 'warning',
+                    title: 'Por favor, ingrese al menos 3 caracteres.'
+                });
+                return;
+            }
+
+            // Deshabilitar botón y mostrar spinner de carga
+            const origHTML = btnSearchCache.innerHTML;
+            btnSearchCache.disabled = true;
+            btnSearchCache.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+
+            const typeStr = docTypeVal === "1" ? "DNI" : "CE";
+
+            fetch(`/patients/search-cache?doc=${encodeURIComponent(docVal)}&type=${typeStr}`)
+                .then(res => {
+                    if (!res.ok) {
+                        return res.json().then(err => { throw new Error(err.detail || 'No se encontraron datos'); });
+                    }
+                    return res.json();
+                })
+                .then(data => {
+                    if (data.status === "success") {
+                        document.getElementById("pat-nombres").value = data.name || "";
+                        document.getElementById("pat-paterno").value = data.last_name || "";
+                        document.getElementById("pat-materno").value = data.last_name_m || "";
+                        document.getElementById("pat-sexo").value = data.gender || "M";
+                        document.getElementById("pat-fecnac").value = data.birth_date || "";
+                        if (data.direccion_his) {
+                            document.getElementById("pat-domicilio").value = data.direccion_his;
+                        }
+                        
+                        Toast.fire({
+                            icon: 'success',
+                            title: 'Datos cargados desde el padrón rápido.'
+                        });
+                    } else {
+                        throw new Error(data.message || 'No se encontraron datos.');
+                    }
+                })
+                .catch(err => {
+                    Swal.fire({
+                        title: "Consulta Rápida",
+                        text: err.message || "El servidor de consulta rápida no está disponible en este momento. Por favor, registre los datos del paciente de forma manual.",
+                        icon: "warning",
+                        customClass: {
+                            confirmButton: 'btn btn-primary px-4'
+                        }
+                    });
+                })
+                .finally(() => {
+                    btnSearchCache.disabled = false;
+                    btnSearchCache.innerHTML = origHTML;
+                });
+        });
+    });
+
+    // Buscador autocomplete
+    const searchInput = document.getElementById("search-input");
+    const resultsContainer = document.getElementById("autocomplete-results");
+
+    searchInput.addEventListener("input", function() {
+        const query = this.value.trim();
+        if (query.length < 3) {
+            resultsContainer.style.display = "none";
+            return;
+        }
+
+        fetch(`/patients/search?q=${encodeURIComponent(query)}`)
+            .then(res => res.json())
+            .then(data => {
+                resultsContainer.innerHTML = "";
+                if (data.length === 0) {
+                    resultsContainer.style.display = "none";
+                    return;
+                }
+
+                data.forEach(p => {
+                    const item = document.createElement("button");
+                    item.type = "button";
+                    item.className = "list-group-item list-group-item-action border-0 py-3";
+                    item.innerHTML = `
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <strong>${p.full_name}</strong> <br>
+                                <small class="text-muted">Doc: ${p.document} | HCL: ${p.hcl}</small>
+                            </div>
+                            <span class="badge bg-secondary">${p.financiador}</span>
+                        </div>
+                    `;
+                    item.addEventListener("click", () => selectPatient(p));
+                    resultsContainer.appendChild(item);
+                });
+                resultsContainer.style.display = "block";
+            });
+    });
+
+    document.addEventListener("click", function(e) {
+        if (!searchInput.contains(e.target) && !resultsContainer.contains(e.target)) {
+            resultsContainer.style.display = "none";
+        }
+    });
+
+    function selectPatient(p) {
+        selectedPatientId = p.id;
+        resultsContainer.style.display = "none";
+        searchInput.value = p.full_name;
+
+        // Llenar campos ocultos de formularios
+        document.querySelectorAll(".selected-patient-id").forEach(input => {
+            input.value = p.id;
+        });
+
+        // Mostrar ficha de filiación
+        document.getElementById("no-patient-msg").style.display = "none";
+        document.getElementById("patient-details-card").style.display = "block";
+        document.getElementById("patient-hcl").innerText = `HCL: ${p.hcl}`;
+        document.getElementById("patient-name").innerText = p.full_name;
+        document.getElementById("patient-document").innerText = p.document;
+        document.getElementById("patient-dob").innerText = p.age;
+        document.getElementById("patient-sex").innerText = p.sex === 'M' ? 'Masculino' : 'Femenino';
+        document.getElementById("patient-insurance").innerText = p.financiador;
+
+        // Habilitar botones de acción
+        document.getElementById("btn-save-ref").removeAttribute("disabled");
+        document.getElementById("btn-save-convenio").removeAttribute("disabled");
+
+        // Cargar convenios y referencias
+        loadPatientConvenios(p.id);
+
+        Toast.fire({
+            icon: 'success',
+            title: `Paciente ${p.full_name} cargado.`
+        });
+    }
+
+    // Cargar convenios del paciente
+    function loadPatientConvenios(patientId) {
+        fetch(`/appointments/convenios?patient_id=${patientId}`)
+            .then(res => res.json())
+            .then(data => {
+                const tbody = document.getElementById("agreements-tbody");
+                tbody.innerHTML = "";
+                
+                const panel = document.getElementById("patient-agreements-panel");
+                panel.style.display = "block";
+
+                // Procesar referencias SIS
+                data.referencias.forEach(r => {
+                    const row = document.createElement("tr");
+                    row.innerHTML = `
+                        <td><strong>Ref: ${r.numero_referencia}</strong></td>
+                        <td><span class="badge bg-primary bg-opacity-10 text-primary">SIS</span></td>
+                        <td>Emisión: ${r.fecha_emision}<br><small class="text-muted">Destino: ${r.servicio_destino}</small></td>
+                        <td>-</td>
+                        <td><span class="badge bg-success">${r.estado}</span></td>
+                        <td class="text-end">
+                            <span class="text-muted small">Referencia SIS</span>
+                        </td>
+                    `;
+                    tbody.appendChild(row);
+                });
+
+                // Procesar convenios (Cartas de Garantía)
+                data.convenios.forEach(c => {
+                    const row = document.createElement("tr");
+                    row.innerHTML = `
+                        <td><strong>${c.numero_carta}</strong></td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success">${c.financiador}</span></td>
+                        <td>Vence: ${c.fecha_limite}</td>
+                        <td>${c.cupos_autorizados} / ${c.cupos_usados}</td>
+                        <td>
+                            <span class="badge bg-${c.estado === 'ACTIVO' ? 'success' : c.estado === 'ANULADO' ? 'danger' : 'warning'}">
+                                ${c.estado}
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-xs btn-outline-secondary px-2 py-0" 
+                                    onclick="openEditConvenioModal(${c.id}, '${c.fecha_limite}', ${c.cupos_autorizados}, ${c.cupos_usados}, '${c.estado}')">
+                                    <i class="fa-solid fa-edit"></i>
+                                </button>
+                                <button type="button" class="btn btn-xs btn-outline-danger px-2 py-0 ms-1" onclick="voidConvenio(${c.id})">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </td>
+                    `;
+                    tbody.appendChild(row);
+                });
+
+                if (data.referencias.length === 0 && data.convenios.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-3 text-muted">No cuenta con cartas de garantía ni referencias registradas.</td></tr>`;
+                }
+            });
+    }
+
+    // Modal de Paciente (Crear o Editar)
+    function openPatientModal(patientId = null) {
+        const form = document.getElementById("patient-form");
+        form.reset();
+        
+        if (patientId) {
+            editMode = true;
+            currentEditPatientId = patientId;
+            document.getElementById("patientModalLabel").innerText = "Editar Filiación del Paciente";
+            
+            // Cargar datos actuales
+            fetch(`/patients/${patientId}`)
+                .then(res => res.json())
+                .then(p => {
+                    document.getElementById("pat-tipo-doc").value = p.id_tipo_documento;
+                    document.getElementById("pat-documento").value = p.numero_documento;
+                    document.getElementById("pat-documento").setAttribute("readonly", "true");
+                    document.getElementById("pat-nombres").value = p.nombres;
+                    document.getElementById("pat-paterno").value = p.apellido_paterno;
+                    document.getElementById("pat-materno").value = p.apellido_materno;
+                    document.getElementById("pat-fecnac").value = p.fecha_nacimiento;
+                    document.getElementById("pat-sexo").value = p.sexo;
+                    document.getElementById("pat-financiador").value = p.id_financiador || 1;
+                    document.getElementById("pat-seguro").value = p.numero_seguro || "";
+                    document.getElementById("pat-domicilio").value = p.domicilio_actual || "";
+                    document.getElementById("pat-hcl").value = p.nro_historia_clinica || "";
+                    
+                    // Llenar campos clínicos adicionales
+                    document.getElementById("pat-domicilio-procedencia").value = p.domicilio_procedencia || "";
+                    document.getElementById("pat-telefono").value = p.telefono || "";
+                    document.getElementById("pat-estado-civil").value = p.estado_civil || "";
+                    document.getElementById("pat-grado-instruccion").value = p.grado_instruccion || "";
+                    document.getElementById("pat-ocupacion").value = p.ocupacion || "";
+                    document.getElementById("pat-religion").value = p.religion || "";
+                    document.getElementById("pat-grupo-sanguineo").value = p.grupo_sanguineo || "";
+                    document.getElementById("pat-factor-rh").value = p.factor_rh || "";
+                    document.getElementById("pat-acompanante-nombre").value = p.acompanante_nombre || "";
+                    document.getElementById("pat-acompanante-dni").value = p.acompanante_dni || "";
+                    
+                    // Forzar trigger de change
+                    document.getElementById("pat-tipo-doc").dispatchEvent(new Event('change'));
+                    
+                    patModal.show();
+                });
+        } else {
+            editMode = false;
+            currentEditPatientId = null;
+            document.getElementById("patientModalLabel").innerText = "Registrar Nuevo Paciente";
+            document.getElementById("pat-documento").removeAttribute("readonly");
+            
+            // Forzar trigger de change para restablecer
+            document.getElementById("pat-tipo-doc").dispatchEvent(new Event('change'));
+            
+            patModal.show();
+        }
+    }
+
+    function savePatient() {
+        const form = document.getElementById("patient-form");
+        const formData = new FormData(form);
+        const url = editMode ? `/patients/${currentEditPatientId}/update` : `/patients/create`;
+
+        fetch(url, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                patModal.hide();
+                Swal.fire("¡Completado!", data.message, "success");
+                
+                // Si fue creación, cargar el paciente recién creado en la ficha de filiación
+                if (!editMode && data.patient_id) {
+                    selectPatient({
+                        id: data.patient_id,
+                        full_name: `${formData.get("apellido_paterno")} ${formData.get("apellido_materno")}, ${formData.get("nombres")}`.toUpperCase(),
+                        document: formData.get("numero_documento"),
+                        hcl: formData.get("nro_historia_clinica") || `H-${formData.get("numero_documento")}`,
+                        age: formData.get("fecha_nacimiento"),
+                        sex: formData.get("sexo"),
+                        financiador: document.getElementById("pat-financiador").options[document.getElementById("pat-financiador").selectedIndex].text
+                    });
+                } else if (editMode) {
+                    // Recargar datos locales del paciente seleccionado
+                    selectPatient({
+                        id: currentEditPatientId,
+                        full_name: `${formData.get("apellido_paterno")} ${formData.get("apellido_materno")}, ${formData.get("nombres")}`.toUpperCase(),
+                        document: document.getElementById("pat-documento").value,
+                        hcl: formData.get("nro_historia_clinica") || document.getElementById("patient-hcl").innerText.replace("HCL: ", ""),
+                        age: formData.get("fecha_nacimiento"),
+                        sex: formData.get("sexo"),
+                        financiador: document.getElementById("pat-financiador").options[document.getElementById("pat-financiador").selectedIndex].text
+                    });
+                }
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo guardar la información del paciente.", "error");
+            }
+        });
+    }
+
+    // Modal Editar Convenio
+    function openEditConvenioModal(id, limite, autorizados, usados, estado) {
+        document.getElementById("edit-conv-id").value = id;
+        document.getElementById("edit-conv-limite").value = limite;
+        document.getElementById("edit-conv-autorizados").value = autorizados;
+        document.getElementById("edit-conv-usados").value = usados;
+        document.getElementById("edit-conv-estado").value = estado;
+        convModal.show();
+    }
+
+    function saveEditedConvenio() {
+        const id = document.getElementById("edit-conv-id").value;
+        const formData = new FormData();
+        formData.append("fecha_limite", document.getElementById("edit-conv-limite").value);
+        formData.append("cupos_autorizados", document.getElementById("edit-conv-autorizados").value);
+        formData.append("cupos_usados", document.getElementById("edit-conv-usados").value);
+        formData.append("estado", document.getElementById("edit-conv-estado").value);
+
+        fetch(`/appointments/convenios/${id}/update`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                convModal.hide();
+                Toast.fire({
+                    icon: 'success',
+                    title: data.message
+                });
+                loadPatientConvenios(selectedPatientId);
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo actualizar la garantía.", "error");
+            }
+        });
+    }
+
+    // Anular Carta de Garantía
+    function voidConvenio(id) {
+        Swal.fire({
+            title: "¿Anular Carta de Garantía?",
+            text: "Esta acción inhabilitará la carta de garantía para futuras citas.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "Sí, anular",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-danger px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false
+        }).then(result => {
+            if (result.isConfirmed) {
+                fetch(`/appointments/convenios/${id}/delete`, { method: "POST" })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.status === "success") {
+                            Toast.fire({
+                                icon: 'success',
+                                title: data.message
+                            });
+                            loadPatientConvenios(selectedPatientId);
+                        } else {
+                            Swal.fire("Error", data.detail || "No se pudo anular.", "error");
+                        }
+                    });
+            }
+        });
+    }
+
+    // Guardar referencia SIS
+    function saveReferencia() {
+        const formData = new FormData(document.getElementById("ref-form"));
+        formData.append("operator_id", "1"); // demo admin
+
+        fetch("/web/admission/referencia", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                Swal.fire({
+                    title: "¡Éxito!",
+                    text: data.message,
+                    icon: "success",
+                    confirmButtonText: "Entendido",
+                    customClass: {
+                        confirmButton: 'btn btn-primary px-4'
+                    },
+                    buttonsStyling: false
+                });
+                document.getElementById("ref-form").reset();
+                loadPatientConvenios(selectedPatientId);
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo registrar la referencia.", "error");
+            }
+        });
+    }
+
+    // Registrar carta garantía convenio
+    function saveCartaGarantia() {
+        const formData = new FormData(document.getElementById("convenio-form"));
+        formData.append("operator_id", "1"); // demo admin
+
+        fetch("/web/admission/convenio", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                Swal.fire({
+                    title: "¡Éxito!",
+                    text: data.message,
+                    icon: "success",
+                    confirmButtonText: "Entendido",
+                    customClass: {
+                        confirmButton: 'btn btn-success px-4'
+                    },
+                    buttonsStyling: false
+                });
+                document.getElementById("convenio-form").reset();
+                loadPatientConvenios(selectedPatientId);
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo registrar la carta de garantía.", "error");
+            }
+        });
+    }
+</script>
+{% endblock %}

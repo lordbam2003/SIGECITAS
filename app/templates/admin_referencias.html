@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+
+{% block title %}Bandeja de Referencias REFCON - Hospital Quillabamba{% endblock %}
+
+{% block header_title %}Bandeja de Referencias Externas (REFCON){% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div>
+                        <h5 class="font-weight-bold text-dark mb-1">Solicitudes de Referencias Recibidas</h5>
+                        <p class="text-muted small mb-0">Gestione y apruebe las hojas de referencia sincronizadas desde el sistema REFCON, asigne citas o registre contrareferencias.</p>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                            <tr>
+                                <th>N° Referencia</th>
+                                <th>Asegurado / Paciente</th>
+                                <th>Servicio Destino</th>
+                                <th>IPRESS Origen</th>
+                                <th>Diagnóstico Principal</th>
+                                <th>Estado Local</th>
+                                <th class="text-end" style="width: 220px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody style="font-size: 0.9rem;">
+                            {% for item in items %}
+                            <tr>
+                                <td>
+                                    <strong class="text-dark">{{ item.nroreferencia }}</strong>
+                                    <span class="d-block text-muted small">ID REFCON: {{ item.idreferencia }}</span>
+                                </td>
+                                <td>
+                                    <strong class="text-dark">{{ item.nomcomppac }}</strong>
+                                    <span class="d-block text-muted small">
+                                        {{ item.idsexo }} - {{ item.edadactual }} años | 
+                                        {% if item.idtipodoc == '1' %}DNI{% elif item.idtipodoc == '2' %}CE{% else %}Doc ({{ item.idtipodoc }}){% endif %}: {{ item.numdoc }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark px-2 py-1" style="font-weight: 600;">{{ item.especialidad_procesada }}</span>
+                                </td>
+                                <td>
+                                    <strong>{{ item.nombestorigen }}</strong>
+                                    <span class="d-block text-muted small">Código: {{ item.codunico }}</span>
+                                </td>
+                                <td>
+                                    {% if item.diagnosticos %}
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary px-2 py-1" title="{{ item.diagnosticos[0][5] }}">
+                                            {{ item.diagnosticos[0][1] }}
+                                        </span>
+                                        <span class="d-block text-muted small text-truncate" style="max-width: 150px;">{{ item.diagnosticos[0][5] }}</span>
+                                    {% else %}
+                                        <span class="text-muted small">Sin diag.</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if item.local_status == 'APROBADA' %}
+                                        <span class="badge bg-success px-3 py-2" style="border-radius: 20px;">APROBADA</span>
+                                    {% elif item.local_status == 'CONTRAREFERIDA' %}
+                                        <span class="badge bg-danger px-3 py-2" style="border-radius: 20px;">CONTRAREFERIDA</span>
+                                    {% elif item.local_status == 'USADA' %}
+                                        <span class="badge bg-info px-3 py-2" style="border-radius: 20px;">USADA</span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark px-3 py-2" style="border-radius: 20px;">PENDIENTE</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-primary px-3" style="border-radius: 8px;"
+                                            onclick="openProcessModalByIndex({{ loop.index0 }})">
+                                        <i class="fa-solid fa-list-check me-1"></i> Procesar
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger ms-1" style="border-radius: 8px;" title="Contrareferir / Bloquear"
+                                            onclick="markContrareferida('{{ item.nroreferencia }}')">
+                                        <i class="fa-solid fa-ban"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="7" class="text-center py-4 text-muted">No hay referencias en la bandeja.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Procesar Referencia y Asignar Cita -->
+<div class="modal fade" id="processModal" tabindex="-1" aria-labelledby="processModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="processModalLabel">Procesar Referencia de Aceptación</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="process-form" onsubmit="event.preventDefault(); submitProcess();">
+                <input type="hidden" id="proc-nroreferencia" name="nroreferencia">
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-4 p-3 bg-light rounded-3">
+                        <div class="col-md-6">
+                            <strong>Paciente:</strong> <span id="lbl-proc-paciente"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Documento:</strong> <span id="lbl-proc-documento"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Especialidad Destino:</strong> <span id="lbl-proc-especialidad"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Diagnóstico CIE-10:</strong> <span id="lbl-proc-diagnostico"></span>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2" id="px-history-status">
+                            <!-- Se llena dinámicamente si el paciente tiene historia clínica o no -->
+                        </div>
+                    </div>
+
+                    <h6 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-calendar-check text-primary"></i> Programar Turno de Primera Atención (Opcional)</h6>
+                    <div class="mb-3">
+                        <label class="form-label">Seleccione una Agenda Médica Disponible</label>
+                        <select id="proc-id-turno" name="id_turno" class="form-select" onchange="onTurnoChanged();">
+                            <option value="">-- No programar cita en este momento --</option>
+                        </select>
+                        <small class="text-muted">Si selecciona un turno, la cita se programará automáticamente en el primer cupo disponible.</small>
+                    </div>
+
+                    <div id="turno-details-container" style="display: none;" class="p-3 border rounded-3 bg-light bg-opacity-50 mb-3">
+                        <div class="d-flex justify-content-between mb-2">
+                            <strong>Médico Profesional:</strong> <span id="lbl-turno-medico"></span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <strong>Fecha / Horario:</strong> <span id="lbl-turno-fecha"></span>
+                        </div>
+                        <div class="d-flex justify-content-between text-success">
+                            <strong>Cupos Disponibles:</strong> <span id="lbl-turno-cupos" class="font-weight-bold"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-submit-process"><i class="fa-solid fa-check-circle"></i> Aprobar y Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const refconItems = {{ items|tojson|safe }};
+
+    function openProcessModalByIndex(index) {
+        const item = refconItems[index];
+        if (item) {
+            openProcessModal(item);
+        }
+    }
+
+    let processModal = null;
+    let activeReferenceData = null;
+    let selectedTurnoObj = null;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        processModal = new bootstrap.Modal(document.getElementById('processModal'));
+    });
+
+    function openProcessModal(item) {
+        activeReferenceData = item;
+        document.getElementById("proc-nroreferencia").value = item.nroreferencia;
+        
+        document.getElementById("lbl-proc-paciente").innerText = item.nomcomppac;
+        document.getElementById("lbl-proc-documento").innerText = `${item.idsexo} | Doc: ${item.numdoc}`;
+        document.getElementById("lbl-proc-especialidad").innerText = item.especialidad_procesada;
+        document.getElementById("lbl-proc-diagnostico").innerText = item.diagnosticos && item.diagnosticos.length > 0 ? `${item.diagnosticos[0][1]} - ${item.diagnosticos[0][5]}` : "Sin diagnóstico";
+
+        const pxStatusDiv = document.getElementById("px-history-status");
+        pxStatusDiv.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Validando paciente en el sistema...';
+
+        // Validar si el paciente existe
+        fetch(`/patients/search-cache?doc=${item.numdoc}&type=${item.idtipodoc === '2' ? 'CE' : 'DNI'}`)
+            .then(res => res.json())
+            .then(data => {
+                // El endpoint search-cache buscará en local y si no, en la caché rápida.
+                // Pero aquí queremos saber específicamente si el paciente existe en la BD local de citas del hospital.
+                // Consultamos directamente la BD de pacientes.
+                return fetch(`/web/admin/referencias/check-patient?doc=${item.numdoc}&afil=${item.numafil}`);
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.exists) {
+                    pxStatusDiv.innerHTML = `<span class="badge bg-success bg-opacity-10 text-success p-2 rounded-3 w-100 text-start">
+                        <i class="fa-solid fa-circle-check"></i> Paciente encontrado en el sistema local: <strong>HCL: ${data.hcl}</strong>.
+                    </span>`;
+                } else {
+                    pxStatusDiv.innerHTML = `<span class="badge bg-warning bg-opacity-10 text-warning p-2 rounded-3 w-100 text-start">
+                        <i class="fa-solid fa-triangle-exclamation"></i> El paciente no cuenta con Historia Clínica local. <strong>Se creará automáticamente</strong> como asegurado SIS.
+                    </span>`;
+                }
+            })
+            .catch(err => {
+                pxStatusDiv.innerHTML = `<span class="badge bg-danger bg-opacity-10 text-danger p-2 rounded-3 w-100 text-start">
+                    <i class="fa-solid fa-circle-xmark"></i> Error al validar paciente local. Se asume que no existe.
+                </span>`;
+            });
+
+        // Cargar agendas/turnos para la especialidad
+        const turnoSelect = document.getElementById("proc-id-turno");
+        turnoSelect.innerHTML = '<option value="">-- Cargar agendas... --</option>';
+        document.getElementById("turno-details-container").style.display = "none";
+
+        fetch(`/web/admin/referencias/shifts/${item.id_servicio_local}`)
+            .then(res => res.json())
+            .then(shifts => {
+                turnoSelect.innerHTML = '<option value="">-- No programar cita en este momento --</option>';
+                if (shifts && shifts.length > 0) {
+                    shifts.forEach(s => {
+                        const opt = document.createElement("option");
+                        opt.value = s.id;
+                        opt.innerText = `${s.fecha} - ${s.turno} | Dr(a). ${s.medico} (${s.cupos} cupos disp.)`;
+                        opt.dataset.obj = JSON.stringify(s);
+                        turnoSelect.appendChild(opt);
+                    });
+                } else {
+                    const opt = document.createElement("option");
+                    opt.value = "";
+                    opt.innerText = "No hay turnos o agendas disponibles para este servicio.";
+                    turnoSelect.appendChild(opt);
+                }
+            })
+            .catch(err => {
+                turnoSelect.innerHTML = '<option value="">-- Error al cargar agendas --</option>';
+            });
+
+        processModal.show();
+    }
+
+    function onTurnoChanged() {
+        const select = document.getElementById("proc-id-turno");
+        const container = document.getElementById("turno-details-container");
+        
+        if (select.value === "") {
+            container.style.display = "none";
+            selectedTurnoObj = null;
+            return;
+        }
+
+        const selectedOpt = select.options[select.selectedIndex];
+        if (selectedOpt && selectedOpt.dataset.obj) {
+            const s = JSON.parse(selectedOpt.dataset.obj);
+            selectedTurnoObj = s;
+            
+            document.getElementById("lbl-turno-medico").innerText = s.medico;
+            document.getElementById("lbl-turno-fecha").innerText = `${s.fecha} de ${s.hora_inicio} a ${s.hora_fin} (Turno ${s.turno})`;
+            document.getElementById("lbl-turno-cupos").innerText = s.cupos;
+            
+            container.style.display = "block";
+        } else {
+            container.style.display = "none";
+            selectedTurnoObj = null;
+        }
+    }
+
+    function submitProcess() {
+        const form = document.getElementById("process-form");
+        const formData = new FormData(form);
+
+        fetch("/web/admin/referencias/procesar", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                processModal.hide();
+                Swal.fire({
+                    title: "¡Éxito!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 2000,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Error al procesar", data.detail || "No se pudo procesar la referencia.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
+    function markContrareferida(nroreferencia) {
+        Swal.fire({
+            title: "¿Desactivar / Contrareferir?",
+            text: "Esta acción marcará la referencia como CONTRAREFERIDA en el sistema, lo cual bloqueará la reserva de cualquier cita vinculada a esta.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "Sí, contrareferir",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-danger px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false
+        }).then(result => {
+            if (result.isConfirmed) {
+                const formData = new FormData();
+                formData.append("nroreferencia", nroreferencia);
+                formData.append("nuevo_state", "CONTRAREFERIDA");
+
+                fetch("/web/admin/referencias/cambiar-estado", {
+                    method: "POST",
+                    body: formData
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        Swal.fire({
+                            title: "¡Desactivada!",
+                            text: data.message,
+                            icon: "success",
+                            timer: 1500,
+                            showConfirmButton: false
+                        }).then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        Swal.fire("Error", data.detail || "No se pudo actualizar el estado.", "error");
+                    }
+                })
+                .catch(err => {
+                    Swal.fire("Error", "Error al procesar la solicitud.", "error");
+                });
+            }
+        });
+    }
+</script>
+{% endblock %}
