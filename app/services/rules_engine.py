@@ -18,7 +18,8 @@ class RulesEngine:
         service_id: int, 
         programacion_id: int,
         operator_id: int, 
-        is_adicional: bool = False
+        is_adicional: bool = False,
+        financiador_id: int = None
     ) -> dict:
         """
         Valida todas las reglas de negocio para reservar o reprogramar una cita:
@@ -42,6 +43,13 @@ class RulesEngine:
             return {"allowed": False, "reason": "La programación de turno no existe."}
         if not operator:
             return {"allowed": False, "reason": "El operador especificado no existe."}
+
+        # Validación: Restricción de Especialidades por Operador
+        if len(operator.servicios) > 0 and service not in operator.servicios:
+            return {
+                "allowed": False,
+                "reason": f"El operador {operator.username} no está autorizado a entregar citas en la especialidad {service.nombre}."
+            }
 
         # 2. VALIDACIÓN 1: Horarios de entrega de citas para el operador
         # Buscamos si existe una restricción de horarios para el rol del operador
@@ -91,13 +99,32 @@ class RulesEngine:
             }
 
         # 4. VALIDACIÓN 3: Reglas del Seguro / Financiador
-        financiador = patient.financiador
+        if financiador_id:
+            financiador = db.query(Financiador).filter_by(id=financiador_id).first()
+        else:
+            financiador = patient.financiador
+
+        if not financiador:
+            return {"allowed": False, "reason": "No se determinó el tipo de financiamiento de la cita."}
+
+        # Validación especial: Exonerado requiere permiso específico
+        if financiador.id == 11 or financiador.descripcion == "EXONERADO":
+            if not operator.has_permission("entregar_citas_exoneradas"):
+                return {
+                    "allowed": False,
+                    "reason": "Su usuario no cuenta con el permiso adicional para entregar citas exoneradas."
+                }
+
         referencia_id = None
         autorizacion_convenio_id = None
 
         # --- CASO A: PACIENTES SIS ---
         if financiador.tipo == "PUBLICO" and (financiador.descripcion in ["S.I.S", "SIS"] or financiador.id == 2):
-            if service.requiere_referencia:
+            cfg_renaes = db.query(SystemConfig).filter_by(clave="RENAES_LOCAL").first()
+            renaes_local = cfg_renaes.valor.strip() if cfg_renaes else "00002421"
+            is_adscrito_local = (patient.id_ipress == renaes_local)
+            
+            if service.requiere_referencia and not is_adscrito_local:
                 # Buscar Hoja de Referencia Aprobada/Activa y Vigente (90 días) hacia este servicio
                 ref_valida = db.query(Referencia).filter(
                     Referencia.id_paciente == patient.id,

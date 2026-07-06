@@ -18,8 +18,11 @@ def get_available_shifts(
     fecha: str = None, 
     db: Session = Depends(get_db)
 ):
-    """Consulta los turnos programados (agendas) filtrados por servicio y fecha."""
-    query = db.query(ProgramacionTurno).filter(ProgramacionTurno.estado == "ACTIVO")
+    """Consulta los turnos programados (agendas) filtrados por servicio activo y fecha."""
+    query = db.query(ProgramacionTurno).join(Service).filter(
+        ProgramacionTurno.estado == "ACTIVO",
+        Service.activo == True
+    )
     
     if service_id:
         query = query.filter(ProgramacionTurno.id_servicio == service_id)
@@ -50,23 +53,63 @@ def book_appointment(
     financiador_id: int = Form(...),
     is_adicional: bool = Form(False),
     es_web: bool = Form(False),
+    numero_comprobante: str = Form(None),
+    numero_referencia: str = Form(None),
+    codigo_ipress_origen: str = Form(None),
     db: Session = Depends(get_db)
 ):
     """Registra una cita evaluando las reglas del motor de reglas."""
     operator_id = request.session.get("user_id", 1)
-    # 1. Obtener programación para sacar el servicio
-    prog = db.query(ProgramacionTurno).filter_by(id=programacion_id).first()
-    if not prog:
-        raise HTTPException(status_code=404, detail="La programación de turno seleccionada no existe.")
+    
+    # Validación especial de Boleta de Caja para Particular (USUARIO)
+    if financiador_id == 1:
+        if not numero_comprobante or not numero_comprobante.strip():
+            raise HTTPException(
+                status_code=400, 
+                detail="Para pacientes particulares (USUARIO), se requiere obligatoriamente registrar el número de boleta de caja."
+            )
 
-    # 2. Ejecutar reglas de negocio
+    # 1. Obtener programación para sacar el servicio (asegurando especialidad activa)
+    prog = db.query(ProgramacionTurno).join(Service).filter(
+        ProgramacionTurno.id == programacion_id,
+        Service.activo == True
+    ).first()
+    if not prog:
+        raise HTTPException(
+            status_code=404, 
+            detail="La programación de turno seleccionada no existe o pertenece a una especialidad inactiva."
+        )
+
+    # Si se envían datos de Hoja de Referencia (SIS de otro establecimiento), registrarlos primero
+    if numero_referencia and numero_referencia.strip() and codigo_ipress_origen and codigo_ipress_origen.strip():
+        ref_valida = db.query(Referencia).filter_by(
+            id_paciente=patient_id,
+            numero_referencia=numero_referencia.strip(),
+            id_servicio_destino=prog.id_servicio
+        ).first()
+        
+        if not ref_valida:
+            ref_valida = Referencia(
+                id_paciente=patient_id,
+                numero_referencia=numero_referencia.strip(),
+                codigo_ipress_origen=codigo_ipress_origen.strip(),
+                fecha_emision=datetime.now().date(),
+                id_servicio_destino=prog.id_servicio,
+                diagnostico_cie10="Z000",
+                estado="APROBADA"
+            )
+            db.add(ref_valida)
+            db.flush()
+
+    # 2. Ejecutar reglas de negocio (pasando financiador seleccionado)
     validation = RulesEngine.validate_booking_rules(
         db=db,
         patient_id=patient_id,
         service_id=prog.id_servicio,
         programacion_id=programacion_id,
         operator_id=operator_id,
-        is_adicional=is_adicional
+        is_adicional=is_adicional,
+        financiador_id=financiador_id
     )
 
     if not validation["allowed"]:
@@ -98,6 +141,7 @@ def book_appointment(
         estado="RESERVADA",
         es_cita_web=es_web,
         es_adicional=is_adicional,
+        numero_comprobante=numero_comprobante,
         created_by=operator_id,
         updated_by=operator_id
     )
@@ -301,7 +345,7 @@ def list_professionals(db: Session = Depends(get_db)):
             "documento": p.numero_documento,
             "profesion": p.profesion.descripcion_profesion if p.profesion else "N/A",
             "colegiatura": p.numero_colegiatura,
-            "servicios": [{"id": s.id, "nombre": s.nombre} for s in p.servicios]
+            "servicios": [{"id": s.id, "nombre": s.nombre} for s in p.servicios if s.activo]
         }
         for p in profs
     ]

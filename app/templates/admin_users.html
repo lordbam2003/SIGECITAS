@@ -80,7 +80,7 @@
                                         </td>
                                         <td class="text-end">
                                             <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Usuario" 
-                                                    onclick="openUserModal({{ u.id }}, '{{ u.username }}', '{{ u.email or '' }}', {{ u.active|lower }}, '{{ u.roles[0].name if u.roles else '' }}')">
+                                                    onclick="openUserModal({{ u.id }}, '{{ u.username }}', '{{ u.email or '' }}', {{ u.active|lower }}, '{{ u.roles[0].name if u.roles else '' }}', '{{ u.servicios|map(attribute='id')|list|join(',') }}')">
                                                 <i class="fa-solid fa-user-pen"></i>
                                             </button>
                                             <button class="btn btn-sm btn-outline-warning border-0 p-2 ms-1" title="Cambiar Contraseña" 
@@ -194,6 +194,21 @@
                                 <option value="{{ role.name }}">{{ role.name }} - {{ role.description }}</option>
                             {% endfor %}
                         </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Servicios / Especialidades Permitidas</label>
+                        <div class="border rounded-3 p-3 bg-light overflow-auto" style="max-height: 150px;">
+                            {% for s in servicios %}
+                                <div class="form-check mb-1">
+                                    <input class="form-check-input user-srv-chk" type="checkbox" value="{{ s.id }}" id="usr-srv-{{ s.id }}">
+                                    <label class="form-check-label small" for="usr-srv-{{ s.id }}">
+                                        {{ s.nombre }}
+                                    </label>
+                                </div>
+                            {% endfor %}
+                        </div>
+                        <span class="text-muted small d-block mt-1">Si no se selecciona ninguno, el usuario podrá dar citas para todas las especialidades.</span>
                     </div>
 
                     <div class="mb-3 form-check form-switch" id="active-field-container" style="display:none;">
@@ -342,9 +357,12 @@
         roleModal = new bootstrap.Modal(document.getElementById('roleModal'));
     });
 
-    function openUserModal(id = null, username = null, email = null, active = true, role = null) {
+    function openUserModal(id = null, username = null, email = null, active = true, role = null, serviceIdsStr = "") {
         const form = document.getElementById("user-form");
         form.reset();
+        
+        // Limpiar checkboxes de especialidades
+        document.querySelectorAll(".user-srv-chk").forEach(chk => chk.checked = false);
         
         if (id) {
             isEditMode = true;
@@ -359,6 +377,14 @@
             document.getElementById("password-field-container").style.display = "none";
             document.getElementById("usr-password").removeAttribute("required");
             document.getElementById("active-field-container").style.display = "block";
+
+            // Marcar checkboxes asignados
+            if (serviceIdsStr) {
+                serviceIdsStr.split(",").forEach(sId => {
+                    const chk = document.getElementById(`usr-srv-${sId.trim()}`);
+                    if (chk) chk.checked = true;
+                });
+            }
         } else {
             isEditMode = false;
             currentUserId = null;
@@ -382,6 +408,13 @@
             const activeChk = document.getElementById("usr-active");
             formData.set("active", activeChk.checked ? "true" : "false");
         }
+
+        // Obtener especialidades seleccionadas
+        const checkedSrvIds = [];
+        document.querySelectorAll(".user-srv-chk:checked").forEach(chk => {
+            checkedSrvIds.push(chk.value);
+        });
+        formData.append("service_ids", checkedSrvIds.join(","));
 
         const url = isEditMode ? `/web/admin/users/${currentUserId}/update` : `/web/admin/users/create`;
 

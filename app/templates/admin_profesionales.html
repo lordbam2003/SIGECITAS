@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+
+{% block title %}Administración de Profesionales - Hospital Quillabamba{% endblock %}
+
+{% block header_title %}Catálogo de Profesionales de Salud{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                
+                <!-- Cabecera y botón de nuevo profesional -->
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                    <div>
+                        <h5 class="font-weight-bold text-dark mb-1">Catálogo de Profesionales del Establecimiento</h5>
+                        <p class="text-muted small mb-0">Gestione los datos del personal asistencial, habilite o deshabilite cuentas y configure sus especialidades de atención.</p>
+                    </div>
+                    <button class="btn btn-primary px-4 py-2 d-flex align-items-center gap-2" style="border-radius: 10px;" onclick="openCreateModal()">
+                        <i class="fa-solid fa-user-plus"></i>
+                        <span>Nuevo Profesional</span>
+                    </button>
+                </div>
+
+                <!-- Buscador rápido local -->
+                <div class="row mb-4">
+                    <div class="col-12 col-md-6 col-lg-4">
+                        <div class="input-group bg-light" style="border-radius: 10px; overflow: hidden; border: 1px solid #e2e8f0;">
+                            <span class="input-group-text border-0 bg-transparent text-muted"><i class="fa-solid fa-magnifying-glass"></i></span>
+                            <input type="text" id="searchInput" class="form-control border-0 bg-transparent py-2" placeholder="Buscar por DNI, nombres o especialidad..." style="font-size: 0.9rem; box-shadow: none;">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla de profesionales -->
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle" id="professionalsTable">
+                        <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600; border-top: none;">
+                            <tr>
+                                <th>Profesional</th>
+                                <th>Identificación</th>
+                                <th>Profesión / Colegiatura</th>
+                                <th>Especialidades Asignadas</th>
+                                <th>Estado</th>
+                                <th class="text-end" style="width: 120px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody style="font-size: 0.9rem;">
+                            {% for p in profesionales %}
+                            <tr class="prof-row" data-search="{{ p.full_name|upper }} {{ p.numero_documento }} {{ p.profesion.descripcion_profesion|upper }} {% for s in p.servicios %}{{ s.nombre|upper }} {% endfor %}">
+                                <td>
+                                    <div class="d-flex align-items-center">
+                                        <div class="avatar bg-primary bg-opacity-10 text-primary rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; font-weight: 600; font-size: 0.95rem;">
+                                            {{ p.nombres[:1] }}{{ p.apellido_paterno[:1] }}
+                                        </div>
+                                        <div>
+                                            <strong class="text-dark d-block">{{ p.apellido_paterno }} {{ p.apellido_materno }}, {{ p.nombres }}</strong>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary px-2 py-1" style="font-size: 0.75rem;">{{ p.tipo_documento.abrev_tipo_doc }}</span>
+                                    <span class="text-dark ms-1">{{ p.numero_documento }}</span>
+                                </td>
+                                <td>
+                                    <div class="text-dark font-weight-medium">{{ p.profesion.descripcion_profesion }}</div>
+                                    {% if p.numero_colegiatura %}
+                                    <div class="text-muted small" style="font-size: 0.75rem;">
+                                        {{ p.profesion.colegio.id_colegio or 'REG' }}: {{ p.numero_colegiatura }}
+                                    </div>
+                                    {% else %}
+                                    <span class="text-muted small italic" style="font-size: 0.75rem;">Sin colegiatura</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        {% for s in p.servicios %}
+                                        <span class="badge bg-primary bg-opacity-10 text-primary px-2 py-1" style="font-size: 0.75rem; border-radius: 6px;">{{ s.nombre }}</span>
+                                        {% else %}
+                                        <span class="text-muted small italic">Ninguna asignada</span>
+                                        {% endfor %}
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if p.activo %}
+                                    <span class="badge bg-success px-3 py-1.5" style="border-radius: 20px; font-size: 0.75rem;">ACTIVO</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary px-3 py-1.5" style="border-radius: 20px; font-size: 0.75rem;">INACTIVO</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Profesional" 
+                                            onclick="openEditModal({{ p.id }}, '{{ p.nombres|escape }}', '{{ p.apellido_paterno|escape }}', '{{ p.apellido_materno|escape }}', {{ p.id_tipo_documento }}, '{{ p.numero_documento }}', '{{ p.id_profesion }}', '{{ p.numero_colegiatura or '' }}', {{ p.activo|lower }}, '{{ p.servicios|map(attribute='id')|list|join(',') }}')">
+                                        <i class="fa-solid fa-user-pen" style="font-size: 1.1rem;"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center py-4 text-muted">No hay profesionales registrados en la base de datos local.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL UNIFICADO: REGISTRAR / EDITAR PROFESIONAL -->
+<div class="modal fade" id="professionalModal" tabindex="-1" aria-labelledby="professionalModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow" style="border-radius: 16px;">
+            <form id="professionalForm" onsubmit="saveProfessional(event)">
+                <input type="hidden" id="profId">
+                <div class="modal-header border-bottom-0 p-4">
+                    <h5 class="modal-title font-weight-bold text-dark" id="professionalModalLabel">Registrar Profesional</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body px-4 py-0">
+                    <div class="row g-3">
+                        <!-- Nombres -->
+                        <div class="col-12 col-md-4">
+                            <label for="nombres" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Nombres *</label>
+                            <input type="text" id="nombres" class="form-control py-2" required placeholder="Ej: LIZBETH MARINA" style="border-radius: 8px;">
+                        </div>
+                        <!-- Apellido Paterno -->
+                        <div class="col-12 col-md-4">
+                            <label for="apellido_paterno" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Apellido Paterno *</label>
+                            <input type="text" id="apellido_paterno" class="form-control py-2" required placeholder="Ej: CUNO" style="border-radius: 8px;">
+                        </div>
+                        <!-- Apellido Materno -->
+                        <div class="col-12 col-md-4">
+                            <label for="apellido_materno" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Apellido Materno *</label>
+                            <input type="text" id="apellido_materno" class="form-control py-2" required placeholder="Ej: VELASQUEZ" style="border-radius: 8px;">
+                        </div>
+
+                        <!-- Tipo de Documento -->
+                        <div class="col-12 col-md-4">
+                            <label for="id_tipo_documento" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Tipo Documento *</label>
+                            <select id="id_tipo_documento" class="form-select py-2" required style="border-radius: 8px;">
+                                {% for td in tipos_doc %}
+                                <option value="{{ td.id }}">{{ td.abrev_tipo_doc }} - {{ td.descripcion_tipo_documento }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <!-- Número de Documento -->
+                        <div class="col-12 col-md-4">
+                            <label for="numero_documento" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Número Documento *</label>
+                            <input type="text" id="numero_documento" class="form-control py-2" required placeholder="Ej: 29451133" style="border-radius: 8px;">
+                        </div>
+                        <!-- Profesión -->
+                        <div class="col-12 col-md-4">
+                            <label for="id_profesion" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Profesión / Especialidad Médica *</label>
+                            <select id="id_profesion" class="form-select py-2" required style="border-radius: 8px;">
+                                {% for pr in profesiones %}
+                                <option value="{{ pr.id_profesion }}">{{ pr.descripcion_profesion }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <!-- Número de Colegiatura -->
+                        <div class="col-12 col-md-6">
+                            <label for="numero_colegiatura" class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Número de Colegiatura</label>
+                            <input type="text" id="numero_colegiatura" class="form-control py-2" placeholder="Ej: 078945" style="border-radius: 8px;">
+                        </div>
+                        <!-- Estado Activo -->
+                        <div class="col-12 col-md-6 d-flex align-items-end">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="activo" checked>
+                                <label class="form-check-label font-weight-medium text-dark ms-1" for="activo">
+                                    Personal habilitado para programación y turnos
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Asignación de Especialidades -->
+                        <div class="col-12">
+                            <hr class="my-3 text-muted">
+                            <label class="form-label font-weight-bold text-dark d-block mb-2">Asignación de Especialidades Operativas</label>
+                            <p class="text-muted small mb-3">Marque las especialidades y servicios autorizados donde este profesional podrá registrar turnos y recibir citas programadas.</p>
+                            <div class="row g-2" style="max-height: 180px; overflow-y: auto; padding: 10px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #f8fafc;">
+                                {% for s in servicios %}
+                                <div class="col-12 col-md-6 col-lg-4">
+                                    <div class="form-check">
+                                        <input class="form-check-input service-checkbox" type="checkbox" value="{{ s.id }}" id="srv_check_{{ s.id }}">
+                                        <label class="form-check-label text-dark small ms-1" for="srv_check_{{ s.id }}">
+                                            {{ s.nombre }}
+                                        </label>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+                <div class="modal-footer border-top-0 p-4">
+                    <button type="button" class="btn btn-light px-4 py-2" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4 py-2" style="border-radius: 10px;">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Configuración local del modal
+    const professionalModal = new bootstrap.Modal(document.getElementById('professionalModal'));
+
+    // Buscador local dinámico
+    document.getElementById('searchInput').addEventListener('input', function(e) {
+        const query = e.target.value.toLowerCase().trim();
+        const tokens = query.split(/\s+/).filter(t => t.length > 0);
+        const rows = document.querySelectorAll('.prof-row');
+        
+        rows.forEach(row => {
+            const searchText = row.getAttribute('data-search').toLowerCase().replace(",", "");
+            const matchesAll = tokens.every(token => searchText.includes(token));
+            if (matchesAll) {
+                row.style.display = '';
+            } else {
+                row.style.display = 'none';
+            }
+        });
+    });
+
+    // Abrir modal de creación
+    function openCreateModal() {
+        document.getElementById('professionalForm').reset();
+        document.getElementById('profId').value = '';
+        document.getElementById('professionalModalLabel').innerText = 'Registrar Nuevo Profesional';
+        document.getElementById('activo').checked = true;
+        
+        // Desmarcar todos los checkboxes de especialidades
+        document.querySelectorAll('.service-checkbox').forEach(cb => cb.checked = false);
+        
+        professionalModal.show();
+    }
+
+    // Abrir modal de edición con datos cargados
+    function openEditModal(id, nombres, paterno, materno, tipoDoc, numDoc, profesion, colegiatura, activo, serviceIdsStr) {
+        document.getElementById('professionalForm').reset();
+        document.getElementById('profId').value = id;
+        document.getElementById('professionalModalLabel').innerText = 'Editar Datos de Profesional';
+        
+        document.getElementById('nombres').value = nombres;
+        document.getElementById('apellido_paterno').value = paterno;
+        document.getElementById('apellido_materno').value = materno;
+        document.getElementById('id_tipo_documento').value = tipoDoc;
+        document.getElementById('numero_documento').value = numDoc;
+        document.getElementById('id_profesion').value = profesion;
+        document.getElementById('numero_colegiatura').value = colegiatura;
+        document.getElementById('activo').checked = activo;
+        
+        // Cargar especialidades marcadas
+        const assignedIds = serviceIdsStr ? serviceIdsStr.split(',').map(x => x.trim()) : [];
+        document.querySelectorAll('.service-checkbox').forEach(cb => {
+            cb.checked = assignedIds.includes(cb.value);
+        });
+        
+        professionalModal.show();
+    }
+
+    // Guardar cambios (Crear / Editar) vía AJAX
+    async function saveProfessional(e) {
+        e.preventDefault();
+        
+        const id = document.getElementById('profId').value;
+        const isEdit = id !== '';
+        const url = isEdit ? `/web/admin/profesionales/${id}/update` : '/web/admin/profesionales/create';
+        
+        // Obtener checkboxes marcados
+        const selectedServices = Array.from(document.querySelectorAll('.service-checkbox:checked')).map(cb => cb.value);
+        
+        const formData = new FormData();
+        formData.append('nombres', document.getElementById('nombres').value);
+        formData.append('apellido_paterno', document.getElementById('apellido_paterno').value);
+        formData.append('apellido_materno', document.getElementById('apellido_materno').value);
+        formData.append('id_tipo_documento', document.getElementById('id_tipo_documento').value);
+        formData.append('numero_documento', document.getElementById('numero_documento').value);
+        formData.append('id_profesion', document.getElementById('id_profesion').value);
+        formData.append('numero_colegiatura', document.getElementById('numero_colegiatura').value);
+        formData.append('active', document.getElementById('activo').checked ? 'true' : 'false');
+        formData.append('service_ids', selectedServices.join(','));
+
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                body: formData
+            });
+            const result = await response.json();
+            
+            if (result.status === 'success') {
+                professionalModal.hide();
+                Toast.fire({
+                    icon: 'success',
+                    title: result.message
+                });
+                // Recargar la vista después del mensaje
+                setTimeout(() => location.reload(), 1200);
+            } else {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Operación fallida',
+                    text: result.detail || 'Ocurrió un error inesperado al procesar la solicitud.',
+                    confirmButtonColor: '#4f46e5'
+                });
+            }
+        } catch (error) {
+            Swal.fire({
+                icon: 'error',
+                title: 'Error de Red',
+                text: 'No se pudo conectar con el servidor. Por favor, verifique su conexión.',
+                confirmButtonColor: '#4f46e5'
+            });
+        }
+    }
+</script>
+{% endblock %}

@@ -1,6 +1,13 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import Table, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+user_servicios = Table(
+    "user_servicios",
+    Base.metadata,
+    Column("id_user", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("id_servicio", Integer, ForeignKey("servicios.id", ondelete="CASCADE"), primary_key=True)
+)
 
 class User(Base):
     __tablename__ = "users"
@@ -13,6 +20,9 @@ class User(Base):
 
     # Relación muchos-a-muchos con Roles a través de UserRole
     roles = relationship("Role", secondary="user_roles", back_populates="users")
+    
+    # Relación muchos-a-muchos con especialidades permitidas
+    servicios = relationship("Service", secondary=user_servicios)
 
     def has_permission(self, permission_name: str) -> bool:
         # En una arquitectura modular, los roles tienen permisos específicos

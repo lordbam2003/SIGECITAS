@@ -15,6 +15,7 @@ class Service(Base):
     sexo_permitido = Column(CHAR(1), nullable=True) # M, F, NULL (ambos)
     edad_minima = Column(Integer, nullable=True) # En años (ej. 11 años para ginecología)
     edad_maxima = Column(Integer, nullable=True) # En años (ej. 10 años para pediatría)
+    activo = Column(Boolean, default=True, nullable=False)
 
     profesionales = relationship("Professional", secondary="profesional_servicios", back_populates="servicios")
     turnos = relationship("ProgramacionTurno", back_populates="servicio")
@@ -101,6 +102,7 @@ class Appointment(Base):
     id_autorizacion_convenio = Column(BigInteger, ForeignKey("autorizaciones_convenio.id"), nullable=True)
     estado = Column(String(20), default="RESERVADA", nullable=False) # RESERVADA, ATENDIDA, CANCELADA, REPROGRAMADA
     id_cita_reprogramada = Column(BigInteger, ForeignKey("citas.id"), nullable=True)
+    numero_comprobante = Column(String(50), nullable=True)
     
     # Banderas operativas
     es_cita_web = Column(Boolean, default=False, nullable=False)

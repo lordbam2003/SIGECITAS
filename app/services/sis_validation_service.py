@@ -5,7 +5,7 @@ class SisValidationService:
     RENIPRESS_HOSPITAL_QUILLABAMBA = "00002421"
 
     @classmethod
-    async def validate_sis_status(cls, document: str) -> dict:
+    async def validate_sis_status(cls, document: str, db=None) -> dict:
         """
         Consulta en tiempo real el webservice del SIS para validar el estado del seguro
         y su adscripción al Hospital Quillabamba.
@@ -14,6 +14,17 @@ class SisValidationService:
         doc_clean = document.strip()
         if not doc_clean:
             return {"valid": False, "reason": "Número de documento vacío."}
+
+        # Obtener RENAES local desde SystemConfig o usar fallback
+        renaes_local = cls.RENIPRESS_HOSPITAL_QUILLABAMBA
+        if db:
+            from app.models.tracking import SystemConfig
+            try:
+                cfg = db.query(SystemConfig).filter_by(clave="RENAES_LOCAL").first()
+                if cfg:
+                    renaes_local = cfg.valor.strip()
+            except Exception:
+                pass
 
         # Determinar si es un caso especial de contrato temporal (comienza con 'E' o similar)
         is_temporal = doc_clean.upper().startswith("E") or (doc_clean.isdigit() and len(doc_clean) > 8)
@@ -58,10 +69,12 @@ class SisValidationService:
                 if estado != "ACTIVO":
                     return {"valid": False, "reason": f"El seguro SIS figura como {estado} (No Activo)."}
 
-                if renaes != cls.RENIPRESS_HOSPITAL_QUILLABAMBA:
+                if renaes != renaes_local:
                     return {
                         "valid": False, 
-                        "reason": f"El paciente tiene SIS ACTIVO, pero está adscrito a otra IPRESS (Código RENAES: {renaes}). Adscripción requerida: {cls.RENIPRESS_HOSPITAL_QUILLABAMBA}."
+                        "reason": f"El paciente tiene SIS ACTIVO, pero está adscrito a otra IPRESS (Código RENAES: {renaes}). Adscripción requerida: {renaes_local}.",
+                        "requires_referral": True,
+                        "renaes_origen": renaes
                     }
 
                 # Extraer fecha de nacimiento para sincronizar
@@ -85,7 +98,7 @@ class SisValidationService:
                     "document": doc_clean,
                     "fec_nac": fec_nac,
                     "renaes": renaes,
-                    "reason": "SIS ACTIVO y adscrito al Hospital Quillabamba."
+                    "reason": "SIS ACTIVO y adscrito al establecimiento local."
                 }
 
         except Exception as e:

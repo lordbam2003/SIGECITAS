@@ -16,8 +16,34 @@ class PrinterService:
     @staticmethod
     def send_to_printer(raw_bytes: bytes) -> bool:
         """Envía bytes directos de impresión ESC/POS a la ticketera de red."""
+        from app.database import SessionLocal
+        from app.models.tracking import SystemConfig
+        
+        enabled = True
         ip = settings.PRINTER_IP
         port = settings.PRINTER_PORT
+        
+        try:
+            db = SessionLocal()
+            cfg_enable = db.query(SystemConfig).filter_by(clave="ENABLE_TICKET_PRINTING").first()
+            if cfg_enable:
+                enabled = cfg_enable.valor.strip().lower() in ("true", "1", "yes")
+            
+            if not enabled:
+                print("Impresión: Omitida (Deshabilitada en configuraciones del sistema).")
+                db.close()
+                return True
+                
+            cfg_ip = db.query(SystemConfig).filter_by(clave="PRINTER_IP").first()
+            if cfg_ip:
+                ip = cfg_ip.valor.strip()
+                
+            cfg_port = db.query(SystemConfig).filter_by(clave="PRINTER_PORT").first()
+            if cfg_port:
+                port = int(cfg_port.valor.strip())
+            db.close()
+        except Exception as e:
+            print(f"Impresión: Error al resolver configuraciones dinámicas desde BD, usando defaults: {e}")
         
         try:
             # Crear socket TCP

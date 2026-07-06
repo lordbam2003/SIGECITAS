@@ -10,9 +10,9 @@
         <!-- Tarjeta Asegurado -->
         <div class="card border-0 bg-white p-4 mb-4">
             <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-user-check text-primary"></i> 1. Seleccione Paciente</h5>
-            <div class="mb-3">
+            <div class="mb-3 position-relative">
                 <input type="text" id="px-search" class="form-control bg-light border-0" placeholder="Buscar DNI o nombre..." autocomplete="off">
-                <div id="px-autocomplete" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(41.6% - 40px);"></div>
+                <div id="px-autocomplete" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 250px; overflow-y: auto;"></div>
             </div>
             
             <div id="px-details" style="display: none;" class="mt-2 border rounded-3 p-3 bg-light bg-opacity-50">
@@ -36,9 +36,6 @@
         <div class="card border-0 bg-white p-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-filter text-info"></i> 2. Filtrar Agenda</h5>
-                <button type="button" class="btn btn-sm btn-outline-primary" onclick="openDoctorServicesModal();">
-                    <i class="fa-solid fa-user-gear"></i> Especialidades Médico
-                </button>
             </div>
             <div class="mb-3">
                 <label class="form-label">Especialidad / UPS</label>
@@ -73,6 +70,37 @@
             <div id="booking-options-card" style="display: none;" class="mt-4 border-top pt-3">
                 <h6 class="font-weight-bold text-dark mb-3">Opciones Adicionales de Cita</h6>
                 <div class="row g-3">
+                    <div class="col-md-12">
+                        <label class="form-label font-weight-bold">Financiamiento de la Cita <span class="text-danger">*</span></label>
+                        <select id="booking-financiador" class="form-select mb-2" onchange="onFinanciadorChanged();" required>
+                            {% for f in financiadores %}
+                                <option value="{{ f.id }}" data-tipo="{{ f.tipo }}">{{ f.descripcion }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-12" id="boleta-input-container" style="display: none;">
+                        <label class="form-label font-weight-bold">Número de Boleta de Caja <span class="text-danger">*</span></label>
+                        <input type="text" id="txt-boleta" class="form-control" placeholder="Ejem: B001-00045612" autocomplete="off">
+                        <span class="text-muted small d-block mt-1">Obligatorio para pagos directos de usuarios en caja.</span>
+                    </div>
+
+                    <div class="col-md-12 text-start" id="referral-input-container" style="display: none;">
+                        <div class="alert alert-warning py-2 mb-2 small text-dark border-0">
+                            <i class="fa-solid fa-circle-info text-warning me-1"></i> El paciente tiene SIS adscrito a otra IPRESS. Se requiere registrar su Hoja de Referencia para continuar bajo cobertura de SIS.
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold small">Número de Hoja de Referencia <span class="text-danger">*</span></label>
+                                <input type="text" id="txt-referencia-num" class="form-control form-control-sm" placeholder="Ej: REF-0001234" autocomplete="off">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold small">Código RENAES Origen <span class="text-danger">*</span></label>
+                                <input type="text" id="txt-referencia-origen" class="form-control form-control-sm" placeholder="Ej: 00002130" autocomplete="off">
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="col-md-6">
                         <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25">
                             <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-adicional">
@@ -94,7 +122,7 @@
                 </div>
                 
                 <div class="mt-4">
-                    <button type="button" class="btn btn-primary btn-lg w-100 py-3 font-weight-bold" onclick="bookSelectedShift();">
+                    <button type="button" id="btn-confirm-booking" class="btn btn-primary btn-lg w-100 py-3 font-weight-bold" onclick="bookSelectedShift();">
                         <i class="fa-solid fa-check-circle"></i> CONFIRMAR Y EMITIR CITAS
                     </button>
                 </div>
@@ -103,49 +131,6 @@
     </div>
 </div>
 
-<!-- Modal para Gestionar Especialidades de Médicos -->
-<div class="modal fade" id="docServicesModal" tabindex="-1" aria-labelledby="docServicesModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content" style="border-radius: 16px; border: none;">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title font-weight-bold text-dark" id="docServicesModalLabel">Asociar Especialidades a Profesionales</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form id="doc-services-form" onsubmit="event.preventDefault(); saveDoctorServices();">
-                <div class="modal-body p-4">
-                    <div class="row g-4">
-                        <!-- Combo de Médicos -->
-                        <div class="col-md-5">
-                            <label class="form-label font-weight-semibold">Seleccione Médico Profesional</label>
-                            <select id="modal-select-doc" class="form-select" size="8" onchange="onDoctorChanged();" required>
-                                <!-- Llenado dinámicamente -->
-                            </select>
-                        </div>
-                        
-                        <!-- Lista de Especialidades -->
-                        <div class="col-md-7">
-                            <label class="form-label font-weight-semibold">Especialidades / Servicios Autorizados</label>
-                            <div class="border rounded-3 p-3 bg-light overflow-auto" style="max-height: 250px;" id="modal-services-checklist">
-                                {% for s in servicios %}
-                                    <div class="form-check mb-2">
-                                        <input class="form-check-input service-chk" type="checkbox" value="{{ s.id }}" id="chk-srv-{{ s.id }}">
-                                        <label class="form-check-label" for="chk-srv-{{ s.id }}">
-                                            {{ s.nombre }}
-                                        </label>
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-primary px-4"><i class="fa-solid fa-save"></i> Guardar Relaciones</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -153,10 +138,8 @@
     let selectedPatient = null;
     let selectedShiftId = null;
     let doctorsList = [];
-    let docServicesModal = null;
 
     document.addEventListener("DOMContentLoaded", () => {
-        docServicesModal = new bootstrap.Modal(document.getElementById('docServicesModal'));
     });
 
     // Autocomplete Pacientes
@@ -211,13 +194,94 @@
         document.getElementById("lbl-px-hcl").innerText = p.hcl;
         
         const insBadge = document.getElementById("lbl-px-ins");
+        const selectFin = document.getElementById("booking-financiador");
+        const btnConfirm = document.getElementById("btn-confirm-booking");
+        
+        // Reset
+        selectFin.disabled = false;
+        btnConfirm.disabled = false;
+        document.getElementById("txt-boleta").value = "";
+        
         insBadge.innerText = p.financiador;
-        if (p.financiador === "SIS") {
-            insBadge.className = "badge bg-info";
-        } else if (p.financiador === "Particular") {
-            insBadge.className = "badge bg-secondary";
+        if (p.financiador === "SIS" || p.financiador === "S.I.S") {
+            insBadge.className = "badge bg-warning text-dark";
+            insBadge.innerText = "Verificando SIS...";
+            btnConfirm.disabled = true;
+            
+            fetch(`/patients/${p.id}/validate-sis`)
+                .then(res => res.json())
+                .then(res => {
+                    if (res.valid) {
+                        insBadge.className = "badge bg-success";
+                        insBadge.innerText = "SIS Activo - Quillabamba";
+                        selectFin.value = "2"; // S.I.S ID
+                        selectFin.disabled = true;
+                        document.getElementById("referral-input-container").style.display = "none";
+                        onFinanciadorChanged();
+                        btnConfirm.disabled = false;
+                    } else if (res.requires_referral) {
+                        insBadge.className = "badge bg-warning text-dark";
+                        insBadge.innerText = "SIS - Otra IPRESS (Requiere Ref.)";
+                        selectFin.value = "2"; // S.I.S ID
+                        selectFin.disabled = true;
+                        
+                        document.getElementById("referral-input-container").style.display = "block";
+                        document.getElementById("txt-referencia-origen").value = res.renaes_origen || "";
+                        document.getElementById("txt-referencia-num").value = "";
+                        
+                        onFinanciadorChanged();
+                        btnConfirm.disabled = false;
+                        
+                        Swal.fire({
+                            title: "SIS Adscrito a Otro Establecimiento",
+                            text: "El paciente cuenta con SIS Activo pero está adscrito a otra IPRESS. Se habilitó el registro de su Hoja de Referencia para continuar bajo la cobertura SIS.",
+                            icon: "info",
+                            confirmButtonText: "Entendido"
+                        });
+                    } else {
+                        insBadge.className = "badge bg-danger";
+                        insBadge.innerText = "SIS Inválido / Inactivo";
+                        selectFin.value = "1"; // Forzar USUARIO (Particular)
+                        selectFin.disabled = false;
+                        document.getElementById("referral-input-container").style.display = "none";
+                        onFinanciadorChanged();
+                        btnConfirm.disabled = false;
+                        Swal.fire({
+                            title: "SIS No Válido para Atención",
+                            text: res.reason + " Se ha configurado financiamiento como Particular (USUARIO) de forma alternativa.",
+                            icon: "warning",
+                            confirmButtonText: "Entendido"
+                        });
+                    }
+                })
+                .catch(err => {
+                    insBadge.className = "badge bg-secondary";
+                    insBadge.innerText = "Error Validación SIS";
+                    selectFin.value = "1";
+                    selectFin.disabled = false;
+                    document.getElementById("referral-input-container").style.display = "none";
+                    onFinanciadorChanged();
+                    btnConfirm.disabled = false;
+                });
         } else {
-            insBadge.className = "badge bg-success";
+            if (p.financiador === "Particular" || p.financiador === "USUARIO") {
+                insBadge.className = "badge bg-secondary";
+                selectFin.value = "1"; // USUARIO
+            } else {
+                insBadge.className = "badge bg-success";
+                // Buscar coincidencia en select
+                let found = false;
+                for (let option of selectFin.options) {
+                    if (option.text.toUpperCase().includes(p.financiador.toUpperCase())) {
+                        selectFin.value = option.value;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) selectFin.value = "1";
+            }
+            document.getElementById("referral-input-container").style.display = "none";
+            onFinanciadorChanged();
         }
 
         document.getElementById("px-details").style.display = "block";
@@ -227,6 +291,31 @@
             icon: 'success',
             title: `Paciente seleccionado: ${p.hcl}`
         });
+    }
+
+    function onFinanciadorChanged() {
+        const selectFin = document.getElementById("booking-financiador");
+        const val = selectFin.value;
+        const boletaCont = document.getElementById("boleta-input-container");
+        const boletaInput = document.getElementById("txt-boleta");
+        const referralCont = document.getElementById("referral-input-container");
+        
+        if (val === "1") {
+            boletaCont.style.display = "block";
+            boletaInput.setAttribute("required", "true");
+        } else {
+            boletaCont.style.display = "none";
+            boletaInput.removeAttribute("required");
+            boletaInput.value = "";
+        }
+
+        if (val !== "2") {
+            if (referralCont) referralCont.style.display = "none";
+            const refNum = document.getElementById("txt-referencia-num");
+            const refOrig = document.getElementById("txt-referencia-origen");
+            if (refNum) refNum.value = "";
+            if (refOrig) refOrig.value = "";
+        }
     }
 
     // Carga de Turnos
@@ -257,7 +346,7 @@
                     const col = document.createElement("div");
                     col.className = "col-md-6";
                     
-                    const isAgotado = s.disponibles <= 0;
+                    const isAgotado = s.cupos_disponibles <= 0;
                     
                     col.innerHTML = `
                         <div class="card shift-card cursor-pointer h-100 border rounded-3 p-3 transition" 
@@ -266,14 +355,14 @@
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge bg-secondary bg-opacity-10 text-secondary">${s.turno}</span>
                                 <span class="badge ${isAgotado ? 'bg-danger' : 'bg-success'}">
-                                    ${isAgotado ? 'Agotado' : s.disponibles + ' libres'}
+                                    ${isAgotado ? 'Agotado' : s.cupos_disponibles + ' libres'}
                                 </span>
                             </div>
-                            <h6 class="font-weight-bold text-dark mb-1">${s.doctor}</h6>
-                            <small class="text-muted d-block mb-2">Hora: ${s.inicio} - ${s.fin}</small>
+                            <h6 class="font-weight-bold text-dark mb-1">${s.professional}</h6>
+                            <small class="text-muted d-block mb-2">Hora: ${s.time}</small>
                             <div class="progress" style="height: 6px;">
                                 <div class="progress-bar bg-primary" role="progressbar" 
-                                     style="width: ${(s.total - s.disponibles) / s.total * 100}%"></div>
+                                     style="width: ${(s.cupos_totales - s.cupos_disponibles) / s.cupos_totales * 100}%"></div>
                             </div>
                         </div>
                     `;
@@ -318,16 +407,39 @@
     function bookSelectedShift() {
         if (!selectedPatient || !selectedShiftId) return;
 
+        const finId = document.getElementById("booking-financiador").value;
+        const boletaInput = document.getElementById("txt-boleta");
+        
+        if (finId === "1" && (!boletaInput.value || !boletaInput.value.trim())) {
+            Swal.fire("Pago Requerido", "Para agendar como Particular (USUARIO), debe ingresar el número de boleta de caja.", "warning");
+            return;
+        }
+
+        const referralCont = document.getElementById("referral-input-container");
+        const isReferralActive = referralCont && referralCont.style.display !== "none";
+        
+        let refNum = "";
+        let refOrig = "";
+        if (isReferralActive) {
+            refNum = document.getElementById("txt-referencia-num").value.trim();
+            refOrig = document.getElementById("txt-referencia-origen").value.trim();
+            if (!refNum || !refOrig) {
+                Swal.fire("Datos Requeridos", "Para pacientes con SIS de otra IPRESS, es obligatorio ingresar el Número de Referencia y el Establecimiento de Origen.", "warning");
+                return;
+            }
+        }
+
         const body = new URLSearchParams();
         body.append("patient_id", selectedPatient.id);
         body.append("programacion_id", selectedShiftId);
-        
-        let finId = 2; // Particular por defecto
-        if (selectedPatient.financiador === "SIS") finId = 1;
-        else if (selectedPatient.financiador === "SALUDPOL") finId = 3;
-        else if (selectedPatient.financiador === "SOAT") finId = 4;
-        
         body.append("financiador_id", finId);
+        if (finId === "1") {
+            body.append("numero_comprobante", boletaInput.value.trim());
+        }
+        if (isReferralActive) {
+            body.append("numero_referencia", refNum);
+            body.append("codigo_ipress_origen", refOrig);
+        }
         body.append("operator_id", "1"); // demo admin
         body.append("is_adicional", document.getElementById("chk-adicional").checked);
         body.append("es_web", document.getElementById("chk-web").checked);
@@ -354,6 +466,7 @@
         .then(data => {
             Swal.close();
             if (data.status === "success") {
+                const isSIS = (finId === "2");
                 Swal.fire({
                     title: "¡Cita Programada!",
                     html: `
@@ -367,8 +480,8 @@
                         </div>
                     `,
                     icon: "success",
-                    showCancelButton: true,
-                    confirmButtonText: '<i class="fa-solid fa-file-pdf"></i> Descargar FUA',
+                    showCancelButton: isSIS,
+                    confirmButtonText: isSIS ? '<i class="fa-solid fa-file-pdf"></i> Descargar FUA' : 'Aceptar',
                     cancelButtonText: 'Cerrar',
                     customClass: {
                         confirmButton: 'btn btn-primary px-4 me-2',
@@ -376,7 +489,7 @@
                     },
                     buttonsStyling: false
                 }).then((result) => {
-                    if (result.isConfirmed) {
+                    if (isSIS && result.isConfirmed) {
                         window.open(`/reports/fua/${data.appointment_id}/download`, '_blank');
                     }
                     pxSearch.value = "";
@@ -399,83 +512,6 @@
                 },
                 buttonsStyling: false
             });
-        });
-    }
-
-    // Modal Gestión de Médicos y Especialidades
-    function openDoctorServicesModal() {
-        const selectDoc = document.getElementById("modal-select-doc");
-        selectDoc.innerHTML = "";
-        
-        // Limpiar chks
-        document.querySelectorAll(".service-chk").forEach(chk => chk.checked = false);
-
-        fetch("/appointments/professionals")
-            .then(res => res.json())
-            .then(data => {
-                doctorsList = data;
-                data.forEach(p => {
-                    const opt = document.createElement("option");
-                    opt.value = p.id;
-                    opt.innerText = p.full_name;
-                    selectDoc.appendChild(opt);
-                });
-                docServicesModal.show();
-            });
-    }
-
-    function onDoctorChanged() {
-        const selectDoc = document.getElementById("modal-select-doc");
-        const docId = parseInt(selectDoc.value);
-        const doc = doctorsList.find(p => p.id === docId);
-        
-        // Limpiar chks
-        document.querySelectorAll(".service-chk").forEach(chk => chk.checked = false);
-        
-        if (doc && doc.servicios) {
-            doc.servicios.forEach(s => {
-                const chk = document.getElementById(`chk-srv-${s.id}`);
-                if (chk) chk.checked = true;
-            });
-        }
-    }
-
-    function saveDoctorServices() {
-        const selectDoc = document.getElementById("modal-select-doc");
-        if (!selectDoc.value) {
-            Swal.fire("Aviso", "Por favor seleccione un médico profesional.", "warning");
-            return;
-        }
-
-        const docId = parseInt(selectDoc.value);
-        
-        // Obtener checkboxes marcados
-        const checkedIds = [];
-        document.querySelectorAll(".service-chk:checked").forEach(chk => {
-            checkedIds.push(chk.value);
-        });
-
-        const formData = new FormData();
-        formData.append("service_ids", checkedIds.join(","));
-
-        fetch(`/appointments/professionals/${docId}/services/sync`, {
-            method: "POST",
-            body: formData
-        })
-        .then(res => res.json())
-        .then(data => {
-            if (data.status === "success") {
-                docServicesModal.hide();
-                Toast.fire({
-                    icon: 'success',
-                    title: data.message
-                });
-                
-                // Si la especialidad actualmente filtrada fue afectada, recargar
-                loadShifts();
-            } else {
-                Swal.fire("Error", data.detail || "No se pudieron actualizar los servicios.", "error");
-            }
         });
     }
 </script>

@@ -1,0 +1,525 @@
+{% extends "base.html" %}
+
+{% block title %}Programación de Turnos Médicos - Hospital Quillabamba{% endblock %}
+
+{% block header_title %}Programación de Turnos (Agendas){% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <!-- Panel de Filtros -->
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <form method="GET" action="/web/admin/turnos" id="filter-form" class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label font-weight-bold text-secondary">Fecha Inicio</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label font-weight-bold text-secondary">Fecha Fin</label>
+                        <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label font-weight-bold text-secondary">Especialidad</label>
+                        <select name="service_id" class="form-select">
+                            <option value="">Todas (Habilitadas)</option>
+                            {% for s in active_services %}
+                                <option value="{{ s.id }}" {% if service_id == s.id|string %}selected{% endif %}>{{ s.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label font-weight-bold text-secondary">Profesional</label>
+                        <select name="prof_id" class="form-select">
+                            <option value="">Todos (Activos)</option>
+                            {% for p in active_professionals %}
+                                <option value="{{ p.id }}" {% if prof_id == p.id|string %}selected{% endif %}>{{ p.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="col-12 d-flex justify-content-between flex-wrap gap-2 mt-4">
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;">
+                                <i class="fa-solid fa-filter me-1"></i> Filtrar
+                            </button>
+                            <a href="/web/admin/turnos" class="btn btn-light px-3" style="border-radius: 10px;">
+                                Limpiar Filtros
+                            </a>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-danger px-3" style="border-radius: 10px;" onclick="downloadCalendarPDF();">
+                                <i class="fa-solid fa-file-pdf me-1"></i> Descargar Calendario
+                            </button>
+                            <button type="button" class="btn btn-success px-4" style="border-radius: 10px;" onclick="openCreateTurnoModal();">
+                                <i class="fa-solid fa-plus me-1"></i> Programar Turno
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Tabla de Resultados -->
+        <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                            <tr>
+                                <th>Fecha / Día</th>
+                                <th>Turno</th>
+                                <th>Especialidad</th>
+                                <th>Médico Profesional</th>
+                                <th>Horario</th>
+                                <th class="text-center">Cupos (Total/Disponibles)</th>
+                                <th>Estado</th>
+                                <th class="text-end" style="width: 120px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody style="font-size: 0.9rem;">
+                            {% for t in turnos %}
+                            <tr class="turno-row">
+                                <td>
+                                    <strong class="text-dark">{{ t.fecha.strftime('%Y-%m-%d') }}</strong>
+                                    <span class="d-block text-muted small" id="day-lbl-{{ t.id }}"></span>
+                                    <script>
+                                        document.addEventListener("DOMContentLoaded", () => {
+                                            const days = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+                                            const d = new Date("{{ t.fecha.strftime('%Y-%m-%d') }}T12:00:00");
+                                            document.getElementById("day-lbl-{{ t.id }}").innerText = days[d.getDay()];
+                                        });
+                                    </script>
+                                </td>
+                                <td>
+                                    {% if t.turno == 'MAÑANA' %}
+                                        <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2" style="border-radius: 20px;">MAÑANA</span>
+                                    {% elif t.turno == 'TARDE' %}
+                                        <span class="badge bg-warning bg-opacity-10 text-warning px-3 py-2" style="border-radius: 20px;">TARDE</span>
+                                    {% else %}
+                                        <span class="badge bg-dark bg-opacity-10 text-dark px-3 py-2" style="border-radius: 20px;">NOCHE</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <strong>{{ t.servicio.nombre }}</strong>
+                                    <span class="d-block text-muted small">UPS: {{ t.servicio.codigo_ups }}</span>
+                                </td>
+                                <td>
+                                    <strong class="text-secondary">{{ t.profesional.full_name }}</strong>
+                                    <span class="d-block text-muted small">Reg: {{ t.profesional.numero_colegiatura or 'N/A' }}</span>
+                                </td>
+                                <td>
+                                    <span>{{ t.hora_inicio.strftime('%H:%M') }} - {{ t.hora_fin.strftime('%H:%M') }}</span>
+                                    <span class="d-block text-muted small">Int: {{ t.intervalo_minutos }} min</span>
+                                </td>
+                                <td class="text-center">
+                                    <strong class="text-primary">{{ t.cupos_totales }}</strong> / <span class="text-success font-weight-bold">{{ t.cupos_disponibles }}</span>
+                                </td>
+                                <td>
+                                    {% if t.estado == 'ACTIVO' %}
+                                        <span class="badge bg-success px-3 py-2" style="border-radius: 20px;">ACTIVO</span>
+                                    {% else %}
+                                        <span class="badge bg-danger px-3 py-2" style="border-radius: 20px;">SUSPENDIDO</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Agenda" 
+                                            onclick="openEditTurnoModal({{ t.id }}, {{ t.id_servicio }}, {{ t.id_profesional }}, '{{ t.fecha.strftime('%Y-%m-%d') }}', '{{ t.turno }}', '{{ t.hora_inicio.strftime('%H:%M') }}', '{{ t.hora_fin.strftime('%H:%M') }}', {{ t.cupos_totales }}, {{ t.intervalo_minutos }})">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                    {% if t.estado == 'ACTIVO' %}
+                                        <button class="btn btn-sm btn-outline-danger border-0 p-2 ms-1" title="Suspender Turno" onclick="toggleTurnoStatus({{ t.id }}, 'suspender')">
+                                            <i class="fa-solid fa-ban"></i>
+                                        </button>
+                                    {% else %}
+                                        <button class="btn btn-sm btn-outline-success border-0 p-2 ms-1" title="Activar Turno" onclick="toggleTurnoStatus({{ t.id }}, 'activar')">
+                                            <i class="fa-solid fa-circle-check"></i>
+                                        </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted">No se registran programaciones médicas en el rango y filtros seleccionados.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <!-- Paginación de Turnos -->
+                <div class="d-flex justify-content-between align-items-center mt-3">
+                    <div class="text-muted small" id="turnos-pagination-info">Mostrando...</div>
+                    <nav aria-label="Navegación de turnos">
+                        <ul class="pagination pagination-sm mb-0" id="turnos-pagination" style="border-radius: 8px;"></ul>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Programar Turno -->
+<div class="modal fade" id="createTurnoModal" tabindex="-1" aria-labelledby="createTurnoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark" id="createTurnoModalLabel">Programar Nueva Agenda</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="turno-form" onsubmit="event.preventDefault(); saveTurno();">
+                <input type="hidden" id="modal-turno-id" name="id">
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label font-weight-bold">Especialidad / Servicio <span class="text-danger">*</span></label>
+                            <select id="modal-service-id" name="id_servicio" class="form-select" onchange="loadProfessionalsByService(this.value);" required>
+                                <option value="">Seleccione especialidad...</option>
+                                {% for s in active_services %}
+                                    <option value="{{ s.id }}">{{ s.nombre }} ({{ s.codigo_ups }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        
+                        <div class="col-12">
+                            <label class="form-label font-weight-bold">Médico Profesional <span class="text-danger">*</span></label>
+                            <select id="modal-prof-id" name="id_profesional" class="form-select" required disabled>
+                                <option value="">Seleccione primero la especialidad...</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Fecha de Atención <span class="text-danger">*</span></label>
+                            <input type="date" id="modal-fecha" name="fecha" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Turno <span class="text-danger">*</span></label>
+                            <select id="modal-turno" name="turno" class="form-select" onchange="autoFillHours(this.value);" required>
+                                <option value="MAÑANA">Mañana</option>
+                                <option value="TARDE">Tarde</option>
+                                <option value="NOCHE">Noche</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Hora Inicio <span class="text-danger">*</span></label>
+                            <input type="time" id="modal-hora-inicio" name="hora_inicio" class="form-control" value="08:00" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Hora Fin <span class="text-danger">*</span></label>
+                            <input type="time" id="modal-hora-fin" name="hora_fin" class="form-control" value="13:00" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Cupos Ofertados <span class="text-danger">*</span></label>
+                            <input type="number" id="modal-cupos" name="cupos_totales" class="form-control" value="20" min="1" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Intervalo de Cita (Min) <span class="text-danger">*</span></label>
+                            <input type="number" id="modal-intervalo" name="intervalo_minutos" class="form-control" value="15" min="1" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-save-turno"><i class="fa-solid fa-save"></i> Registrar Agenda</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let createTurnoModal = null;
+    let currentPageTurnos = 1;
+    const itemsPerPage = 15;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        createTurnoModal = new bootstrap.Modal(document.getElementById('createTurnoModal'));
+        
+        // Colocar la fecha de mañana por defecto en el selector de fecha del modal
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        document.getElementById("modal-fecha").value = tomorrow.toISOString().split('T')[0];
+
+        // Inicializar paginación de turnos
+        renderPagination("turnos-pagination", "turno-row", currentPageTurnos, (p) => {
+            currentPageTurnos = p;
+            showPageRows("turno-row", currentPageTurnos);
+        });
+        showPageRows("turno-row", currentPageTurnos);
+    });
+
+    // Paginación Genérica
+    function showPageRows(rowClass, page) {
+        const rows = Array.from(document.querySelectorAll(`.${rowClass}`));
+        const visibleRows = rows.filter(row => row.getAttribute("data-filtered") !== "true");
+        
+        const start = (page - 1) * itemsPerPage;
+        const end = start + itemsPerPage;
+        
+        visibleRows.forEach((row, idx) => {
+            if (idx >= start && idx < end) {
+                row.style.setProperty("display", "", "important");
+            } else {
+                row.style.setProperty("display", "none", "important");
+            }
+        });
+        
+        const infoEl = document.getElementById("turnos-pagination-info");
+        if (infoEl) {
+            const total = visibleRows.length;
+            const displayedStart = total > 0 ? start + 1 : 0;
+            const displayedEnd = Math.min(end, total);
+            infoEl.innerText = `Mostrando ${displayedStart} a ${displayedEnd} de ${total} registros`;
+        }
+    }
+
+    function renderPagination(navId, rowClass, currentPage, onPageChange) {
+        const navEl = document.getElementById(navId);
+        if (!navEl) return;
+        
+        const rows = Array.from(document.querySelectorAll(`.${rowClass}`));
+        const visibleRows = rows.filter(row => row.getAttribute("data-filtered") !== "true");
+        const totalPages = Math.ceil(visibleRows.length / itemsPerPage) || 1;
+        
+        navEl.innerHTML = "";
+        
+        // Botón Anterior
+        const prevLi = document.createElement("li");
+        prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+        prevLi.innerHTML = `<a class="page-link" href="#" onclick="event.preventDefault();"><i class="fa-solid fa-chevron-left"></i></a>`;
+        if (currentPage > 1) {
+            prevLi.addEventListener("click", () => {
+                onPageChange(currentPage - 1);
+                renderPagination(navId, rowClass, currentPage - 1, onPageChange);
+            });
+        }
+        navEl.appendChild(prevLi);
+        
+        // Páginas
+        for (let i = 1; i <= totalPages; i++) {
+            const pageLi = document.createElement("li");
+            pageLi.className = `page-item ${i === currentPage ? 'active' : ''}`;
+            pageLi.innerHTML = `<a class="page-link" href="#" onclick="event.preventDefault();">${i}</a>`;
+            pageLi.addEventListener("click", () => {
+                onPageChange(i);
+                renderPagination(navId, rowClass, i, onPageChange);
+            });
+            navEl.appendChild(pageLi);
+        }
+        
+        // Botón Siguiente
+        const nextLi = document.createElement("li");
+        nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
+        nextLi.innerHTML = `<a class="page-link" href="#" onclick="event.preventDefault();"><i class="fa-solid fa-chevron-right"></i></a>`;
+        if (currentPage < totalPages) {
+            nextLi.addEventListener("click", () => {
+                onPageChange(currentPage + 1);
+                renderPagination(navId, rowClass, currentPage + 1, onPageChange);
+            });
+        }
+        navEl.appendChild(nextLi);
+    }
+
+    function openCreateTurnoModal() {
+        document.getElementById("createTurnoModalLabel").innerText = "Programar Nueva Agenda";
+        document.getElementById("btn-save-turno").innerHTML = '<i class="fa-solid fa-save"></i> Registrar Agenda';
+        document.getElementById("modal-turno-id").value = "";
+        document.getElementById("turno-form").reset();
+        document.getElementById("modal-prof-id").disabled = true;
+        document.getElementById("modal-prof-id").innerHTML = '<option value="">Seleccione primero la especialidad...</option>';
+        autoFillHours("MAÑANA");
+        createTurnoModal.show();
+    }
+
+    function openEditTurnoModal(id, serviceId, profId, fecha, turno, horaInicio, horaFin, cuposTotales, intervaloMinutos) {
+        document.getElementById("createTurnoModalLabel").innerText = "Editar Agenda Programada";
+        document.getElementById("btn-save-turno").innerHTML = '<i class="fa-solid fa-save"></i> Guardar Cambios';
+        document.getElementById("modal-turno-id").value = id;
+        document.getElementById("modal-service-id").value = serviceId;
+        document.getElementById("modal-fecha").value = fecha;
+        document.getElementById("modal-turno").value = turno;
+        document.getElementById("modal-hora-inicio").value = horaInicio;
+        document.getElementById("modal-hora-fin").value = horaFin;
+        document.getElementById("modal-cupos").value = cuposTotales;
+        document.getElementById("modal-intervalo").value = intervaloMinutos;
+        
+        const selectProf = document.getElementById("modal-prof-id");
+        selectProf.disabled = true;
+        selectProf.innerHTML = '<option value="">Cargando profesionales...</option>';
+        
+        fetch(`/web/admin/turnos/prof-by-service/${serviceId}`)
+            .then(res => res.json())
+            .then(profs => {
+                selectProf.innerHTML = "";
+                if (profs && profs.length > 0) {
+                    profs.forEach(p => {
+                        const opt = document.createElement("option");
+                        opt.value = p.id;
+                        opt.text = p.name;
+                        if (p.id === profId) opt.selected = true;
+                        selectProf.appendChild(opt);
+                    });
+                    selectProf.disabled = false;
+                }
+            })
+            .catch(err => {
+                selectProf.innerHTML = '<option value="">Error al cargar profesionales</option>';
+            });
+            
+        createTurnoModal.show();
+    }
+
+    // CARGA ASÍNCRONA DE MÉDICOS VINCULADOS A LA ESPECIALIDAD
+    function loadProfessionalsByService(serviceId) {
+        const selectProf = document.getElementById("modal-prof-id");
+        if (!serviceId) {
+            selectProf.disabled = true;
+            selectProf.innerHTML = '<option value="">Seleccione primero la especialidad...</option>';
+            return;
+        }
+
+        selectProf.disabled = true;
+        selectProf.innerHTML = '<option value="">Cargando profesionales asociados...</option>';
+
+        fetch(`/web/admin/turnos/prof-by-service/${serviceId}`)
+            .then(res => res.json())
+            .then(profs => {
+                selectProf.innerHTML = "";
+                if (profs && profs.length > 0) {
+                    const defaultOpt = document.createElement("option");
+                    defaultOpt.value = "";
+                    defaultOpt.text = "Seleccione médico...";
+                    selectProf.appendChild(defaultOpt);
+                    
+                    profs.forEach(p => {
+                        const opt = document.createElement("option");
+                        opt.value = p.id;
+                        opt.text = p.name;
+                        selectProf.appendChild(opt);
+                    });
+                    selectProf.disabled = false;
+                } else {
+                    selectProf.innerHTML = '<option value="">Sin médicos asignados a este servicio</option>';
+                    selectProf.disabled = true;
+                }
+            })
+            .catch(err => {
+                selectProf.innerHTML = '<option value="">Error al cargar médicos</option>';
+            });
+    }
+
+    // AUTOLLENAR HORARIOS POR DEFECTO AL CAMBIAR EL TURNO
+    function autoFillHours(turno) {
+        const start = document.getElementById("modal-hora-inicio");
+        const end = document.getElementById("modal-hora-fin");
+        
+        if (turno === "MAÑANA") {
+            start.value = "08:00";
+            end.value = "13:00";
+        } else if (turno === "TARDE") {
+            start.value = "13:00";
+            end.value = "18:00";
+        } else {
+            start.value = "18:00";
+            end.value = "22:00";
+        }
+    }
+
+    // GUARDAR PROGRAMACIÓN
+    function saveTurno() {
+        const form = document.getElementById("turno-form");
+        const formData = new FormData(form);
+
+        fetch("/web/admin/turnos/save", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                createTurnoModal.hide();
+                Swal.fire({
+                    title: "¡Registrado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 2000,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Inconsistencia Detectada", data.detail || "No se pudo registrar la programación médica.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
+    // SUSPENDER / ACTIVAR TURNO
+    function toggleTurnoStatus(turnoId, action) {
+        const title = action === "suspender" ? "¿Suspender Turno?" : "¿Activar Turno?";
+        const text = action === "suspender" 
+            ? "El turno dejará de recibir citas. Las citas programadas no se eliminarán pero no se podrán agendar nuevas."
+            : "Se volverá a habilitar la programación para agendar citas en esta fecha y horario.";
+            
+        Swal.fire({
+            title: title,
+            text: text,
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: action === "suspender" ? "Sí, suspender" : "Sí, activar",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: action === "suspender" ? 'btn btn-danger px-4 me-2' : 'btn btn-success px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false
+        }).then(result => {
+            if (result.isConfirmed) {
+                fetch(`/web/admin/turnos/${turnoId}/toggle`, {
+                    method: "POST"
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        Swal.fire({
+                            title: "Actualizado",
+                            text: data.message,
+                            icon: "success",
+                            timer: 1500,
+                            showConfirmButton: false
+                        }).then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        Swal.fire("Error", data.detail || "No se pudo completar la operación.", "error");
+                    }
+                })
+                .catch(err => {
+                    Swal.fire("Error", "Error al procesar la solicitud.", "error");
+                });
+            }
+        });
+    }
+
+    // DESCARGAR CALENDARIO PDF
+    function downloadCalendarPDF() {
+        const start = document.querySelector('input[name="start_date"]').value;
+        const end = document.querySelector('input[name="end_date"]').value;
+        
+        if (!start || !end) {
+            Swal.fire("Error", "Debe ingresar un rango de fechas para descargar el calendario.", "warning");
+            return;
+        }
+
+        window.open(`/web/admin/turnos/export-pdf?start_date=${start}&end_date=${end}`, "_blank");
+    }
+</script>
+{% endblock %}

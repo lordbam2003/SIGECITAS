@@ -146,16 +146,14 @@
             font-weight: 600;
         }
 
-        /* Card Customizations */
         .card {
             border: none;
             border-radius: var(--card-border-radius);
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            transition: box-shadow 0.2s ease;
         }
 
         .card:hover {
-            transform: translateY(-2px);
             box-shadow: 0 6px 25px rgba(0, 0, 0, 0.06);
         }
 
@@ -257,6 +255,33 @@
                         <a href="/web/admin/users" class="sidebar-link {% if active_menu == 'users' %}active{% endif %}">
                             <i class="fa-solid fa-users-gear"></i>
                             <span>Usuarios y Roles</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/admin/profesionales" class="sidebar-link {% if active_menu == 'profesionales' %}active{% endif %}">
+                            <i class="fa-solid fa-user-doctor"></i>
+                            <span>Profesionales</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/admin/asignaciones" class="sidebar-link {% if active_menu == 'asignaciones' %}active{% endif %}">
+                            <i class="fa-solid fa-briefcase-medical"></i>
+                            <span>Asignación Médica</span>
+                        </a>
+                    </li>
+                    <li class="sidebar-item">
+                        <a href="/web/admin/parameters" class="sidebar-link {% if active_menu == 'parameters' %}active{% endif %}">
+                            <i class="fa-solid fa-sliders"></i>
+                            <span>Configuración Sistema</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    
+                    {% if 'gestionar_programacion_medica' in request.session.get('permissions', []) %}
+                    <li class="sidebar-item">
+                        <a href="/web/admin/turnos" class="sidebar-link {% if active_menu == 'turnos' %}active{% endif %}">
+                            <i class="fa-solid fa-calendar-days"></i>
+                            <span>Programación Turnos</span>
                         </a>
                     </li>
                     {% endif %}

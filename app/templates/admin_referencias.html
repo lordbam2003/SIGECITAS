@@ -16,6 +16,44 @@
                     </div>
                 </div>
 
+                <!-- BARRA DE FILTROS AVANZADA -->
+                <div class="row g-3 mb-4 p-3 bg-light rounded-3 align-items-end" style="margin: 0;">
+                    <div class="col-12 col-md-3">
+                        <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Buscar Paciente / N° Ref</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-white border-end-0"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                            <input type="text" id="search-input" class="form-control border-start-0" placeholder="Nombre o número..." onkeyup="filterReferences()">
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Especialidad Destino</label>
+                        <select id="filter-destino" class="form-select" onchange="filterReferences()">
+                            <option value="">Todas las especialidades</option>
+                            {% for spec in unique_specialties %}
+                            <option value="{{ spec|upper }}">{{ spec }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Estado Local</label>
+                        <select id="filter-estado" class="form-select" onchange="filterReferences()">
+                            <option value="">Todos los estados</option>
+                            <option value="PENDIENTE">PENDIENTE</option>
+                            <option value="APROBADA">APROBADA</option>
+                            <option value="CONTRAREFERIDA">CONTRAREFERIDA</option>
+                            <option value="USADA">USADA</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Observaciones</label>
+                        <select id="filter-observaciones" class="form-select" onchange="filterReferences()">
+                            <option value="">Todas las referencias</option>
+                            <option value="con">Solo con observaciones</option>
+                            <option value="sin">Solo sin observaciones</option>
+                        </select>
+                    </div>
+                </div>
+
                 <div class="table-responsive">
                     <table class="table table-hover align-middle">
                         <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
@@ -29,9 +67,13 @@
                                 <th class="text-end" style="width: 220px;">Acciones</th>
                             </tr>
                         </thead>
-                        <tbody style="font-size: 0.9rem;">
+                        <tbody style="font-size: 0.9rem;" id="table-body">
                             {% for item in items %}
-                            <tr>
+                            <tr class="ref-row" 
+                                data-search="{{ item.nomcomppac|lower }} {{ item.numdoc }} {{ item.nroreferencia|lower }}" 
+                                data-destino="{{ item.especialidad_procesada|upper }}" 
+                                data-estado="{{ item.local_status }}" 
+                                data-has-obs="{% if item.observaciones_procesadas %}true{% else %}false{% endif %}">
                                 <td>
                                     <strong class="text-dark">{{ item.nroreferencia }}</strong>
                                     <span class="d-block text-muted small">ID REFCON: {{ item.idreferencia }}</span>
@@ -45,6 +87,11 @@
                                 </td>
                                 <td>
                                     <span class="badge bg-light text-dark px-2 py-1" style="font-weight: 600;">{{ item.especialidad_procesada }}</span>
+                                    {% if item.observaciones_procesadas %}
+                                        <div class="small text-muted mt-1" style="max-width: 220px; font-size: 0.8rem; font-style: italic;">
+                                            <i class="fa-solid fa-comment-dots text-primary me-1"></i> {{ item.observaciones_procesadas }}
+                                        </div>
+                                    {% endif %}
                                 </td>
                                 <td>
                                     <strong>{{ item.nombestorigen }}</strong>
@@ -114,21 +161,42 @@
                             <strong>Documento:</strong> <span id="lbl-proc-documento"></span>
                         </div>
                         <div class="col-md-6">
-                            <strong>Especialidad Destino:</strong> <span id="lbl-proc-especialidad"></span>
+                            <strong>Especialidad Destino:</strong> 
+                            <span id="lbl-proc-especialidad"></span>
+                            <a href="#" class="small ms-2 text-decoration-none" id="btn-change-service" onclick="showServiceSelection(); event.preventDefault();">[Mapear a otro servicio]</a>
                         </div>
                         <div class="col-md-6">
-                            <strong>Diagnóstico CIE-10:</strong> <span id="lbl-proc-diagnostico"></span>
+                            <strong>Diagnóstico CIE-10 Principal:</strong> <span id="lbl-proc-diagnostico"></span>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2" id="div-proc-diagnosticos-all" style="display: none;">
+                            <strong>Todos los Diagnósticos de la Referencia:</strong>
+                            <ul id="lbl-proc-diagnosticos-list" class="list-unstyled mb-0 mt-1" style="font-size: 0.85rem;">
+                                <!-- Se llena dinámicamente -->
+                            </ul>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2">
+                            <strong>Observaciones del Sistema:</strong>
+                            <span id="lbl-proc-observaciones" class="text-muted small d-block mt-1" style="font-style: italic;"></span>
                         </div>
                         <div class="col-12 mt-2 border-top pt-2" id="px-history-status">
                             <!-- Se llena dinámicamente si el paciente tiene historia clínica o no -->
                         </div>
                     </div>
 
+                    <!-- Selector de especialidad local alternativo -->
+                    <div id="service-selection-container" style="display: none;" class="mb-4 p-3 border rounded-3 bg-light bg-opacity-50">
+                        <label class="form-label font-weight-bold text-dark mb-1">Seleccione Especialidad Local de Atención</label>
+                        <select id="proc-id-servicio-local" name="id_servicio_local" class="form-select" onchange="onLocalServiceChanged();" style="border-radius: 8px;">
+                            <!-- Se llena dinámicamente -->
+                        </select>
+                        <small class="text-muted d-block mt-1">El servicio original de la referencia no tiene agendas o no está disponible en la base de datos. Seleccione una especialidad activa para asociar.</small>
+                    </div>
+
                     <h6 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-calendar-check text-primary"></i> Programar Turno de Primera Atención (Opcional)</h6>
                     <div class="mb-3">
                         <label class="form-label">Seleccione una Agenda Médica Disponible</label>
-                        <select id="proc-id-turno" name="id_turno" class="form-select" onchange="onTurnoChanged();">
-                            <option value="">-- No programar cita en este momento --</option>
+                        <select id="proc-id-turno" name="id_turno" class="form-select" onchange="onTurnoChanged();" style="border-radius: 8px;">
+                            <option value="">-- Primero seleccione una especialidad --</option>
                         </select>
                         <small class="text-muted">Si selecciona un turno, la cita se programará automáticamente en el primer cupo disponible.</small>
                     </div>
@@ -181,20 +249,37 @@
         document.getElementById("lbl-proc-paciente").innerText = item.nomcomppac;
         document.getElementById("lbl-proc-documento").innerText = `${item.idsexo} | Doc: ${item.numdoc}`;
         document.getElementById("lbl-proc-especialidad").innerText = item.especialidad_procesada;
-        document.getElementById("lbl-proc-diagnostico").innerText = item.diagnosticos && item.diagnosticos.length > 0 ? `${item.diagnosticos[0][1]} - ${item.diagnosticos[0][5]}` : "Sin diagnóstico";
+        const diagList = document.getElementById("lbl-proc-diagnosticos-list");
+        diagList.innerHTML = "";
+        const diagDiv = document.getElementById("div-proc-diagnosticos-all");
+
+        if (item.diagnosticos && item.diagnosticos.length > 0) {
+            const mainDiag = item.diagnosticos[0];
+            document.getElementById("lbl-proc-diagnostico").innerText = `${mainDiag[1]} - ${mainDiag[5]}`;
+            
+            item.diagnosticos.forEach(d => {
+                const li = document.createElement("li");
+                li.className = "mb-1 text-dark";
+                const typeText = d[6] ? ` (${d[6]})` : "";
+                li.innerHTML = `<span class="badge bg-secondary bg-opacity-10 text-secondary me-1" style="font-weight: 600;">${d[1]}</span> <strong>${d[5]}</strong>${typeText}`;
+                diagList.appendChild(li);
+            });
+            diagDiv.style.display = "block";
+        } else {
+            document.getElementById("lbl-proc-diagnostico").innerText = "Sin diagnóstico";
+            diagDiv.style.display = "none";
+        }
+        document.getElementById("lbl-proc-observaciones").innerText = item.observaciones_procesadas || "Sin observaciones registradas.";
+
+        // Ocultar el contenedor de selección de especialidad por defecto
+        document.getElementById("service-selection-container").style.display = "none";
+        document.getElementById("proc-id-servicio-local").value = "";
 
         const pxStatusDiv = document.getElementById("px-history-status");
         pxStatusDiv.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Validando paciente en el sistema...';
 
         // Validar si el paciente existe
-        fetch(`/patients/search-cache?doc=${item.numdoc}&type=${item.idtipodoc === '2' ? 'CE' : 'DNI'}`)
-            .then(res => res.json())
-            .then(data => {
-                // El endpoint search-cache buscará en local y si no, en la caché rápida.
-                // Pero aquí queremos saber específicamente si el paciente existe en la BD local de citas del hospital.
-                // Consultamos directamente la BD de pacientes.
-                return fetch(`/web/admin/referencias/check-patient?doc=${item.numdoc}&afil=${item.numafil}`);
-            })
+        fetch(`/web/admin/referencias/check-patient?doc=${item.numdoc}&afil=${item.numafil}`)
             .then(res => res.json())
             .then(data => {
                 if (data.exists) {
@@ -213,12 +298,76 @@
                 </span>`;
             });
 
-        // Cargar agendas/turnos para la especialidad
+        // Intentar buscar coincidencia del servicio local en el servidor
+        fetch(`/web/admin/referencias/match-service?name=${encodeURIComponent(item.especialidad_procesada)}&id_local=${item.id_servicio_local || ''}`)
+            .then(res => res.json())
+            .then(matchRes => {
+                if (matchRes.matched) {
+                    // Match automático encontrado, cargar turnos para el ID detectado
+                    document.getElementById("proc-id-servicio-local").value = matchRes.id;
+                    loadShifts(matchRes.id);
+                } else {
+                    // No hay match automático, mostrar el dropdown de selección de especialidad
+                    showServiceSelection();
+                }
+            })
+            .catch(err => {
+                console.error("Error al buscar coincidencia de servicio local:", err);
+                showServiceSelection();
+            });
+
+        processModal.show();
+    }
+
+    function showServiceSelection() {
+        const container = document.getElementById("service-selection-container");
+        const select = document.getElementById("proc-id-servicio-local");
+        
+        container.style.display = "block";
+        select.innerHTML = '<option value="">-- Cargando especialidades programadas... --</option>';
+        
+        fetch("/web/admin/referencias/programmed-specialties")
+            .then(res => res.json())
+            .then(services => {
+                select.innerHTML = '<option value="">-- Seleccione una especialidad destino local --</option>';
+                if (services && services.length > 0) {
+                    services.forEach(s => {
+                        const opt = document.createElement("option");
+                        opt.value = s.id;
+                        opt.innerText = `${s.nombre} (${s.codigo_ups})`;
+                        if (document.getElementById("proc-id-servicio-local").value == s.id) {
+                            opt.selected = true;
+                        }
+                        select.appendChild(opt);
+                    });
+                } else {
+                    const opt = document.createElement("option");
+                    opt.value = "";
+                    opt.innerText = "No hay especialidades programadas a partir de hoy.";
+                    select.appendChild(opt);
+                }
+            })
+            .catch(err => {
+                select.innerHTML = '<option value="">-- Error al cargar especialidades --</option>';
+            });
+    }
+
+    function onLocalServiceChanged() {
+        const serviceId = document.getElementById("proc-id-servicio-local").value;
+        loadShifts(serviceId);
+    }
+
+    function loadShifts(serviceId) {
         const turnoSelect = document.getElementById("proc-id-turno");
         turnoSelect.innerHTML = '<option value="">-- Cargar agendas... --</option>';
         document.getElementById("turno-details-container").style.display = "none";
 
-        fetch(`/web/admin/referencias/shifts/${item.id_servicio_local}`)
+        if (!serviceId) {
+            turnoSelect.innerHTML = '<option value="">-- Primero seleccione una especialidad --</option>';
+            return;
+        }
+
+        fetch(`/web/admin/referencias/shifts/${serviceId}`)
             .then(res => res.json())
             .then(shifts => {
                 turnoSelect.innerHTML = '<option value="">-- No programar cita en este momento --</option>';
@@ -240,8 +389,6 @@
             .catch(err => {
                 turnoSelect.innerHTML = '<option value="">-- Error al cargar agendas --</option>';
             });
-
-        processModal.show();
     }
 
     function onTurnoChanged() {
@@ -342,6 +489,48 @@
                 .catch(err => {
                     Swal.fire("Error", "Error al procesar la solicitud.", "error");
                 });
+            }
+        });
+    }
+
+    // FILTRADO DINÁMICO DE FILAS
+    function filterReferences() {
+        const searchVal = document.getElementById("search-input").value.toLowerCase().trim();
+        const tokens = searchVal.split(/\s+/).filter(t => t.length > 0);
+        
+        const filterDestino = document.getElementById("filter-destino").value.toUpperCase();
+        const filterEstado = document.getElementById("filter-estado").value;
+        const filterObs = document.getElementById("filter-observaciones").value;
+        
+        const rows = document.querySelectorAll(".ref-row");
+        
+        rows.forEach(row => {
+            const searchData = row.getAttribute("data-search");
+            const destino = row.getAttribute("data-destino");
+            const estado = row.getAttribute("data-estado");
+            const hasObs = row.getAttribute("data-has-obs") === "true";
+            
+            // 1. Buscador (tokens)
+            const matchesSearch = tokens.every(token => searchData.includes(token));
+            
+            // 2. Especialidad
+            const matchesDestino = !filterDestino || destino === filterDestino;
+            
+            // 3. Estado Local
+            const matchesEstado = !filterEstado || estado === filterEstado;
+            
+            // 4. Observaciones
+            let matchesObs = true;
+            if (filterObs === "con") {
+                matchesObs = hasObs;
+            } else if (filterObs === "sin") {
+                matchesObs = !hasObs;
+            }
+            
+            if (matchesSearch && matchesDestino && matchesEstado && matchesObs) {
+                row.style.display = "";
+            } else {
+                row.style.display = "none";
             }
         });
     }

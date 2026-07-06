@@ -1,4 +1,5 @@
 from app.services.etl_service import EtlService
+from seed import seed_all
 
 def main():
     print("=== INICIANDO ETL COMPLETO DESDE HISMINSA ===")
@@ -15,7 +16,11 @@ def main():
     # 4. Sincronizar Pacientes (muestra de prueba de 200 registros)
     EtlService.sync_patients(limit=200)
     
-    print("=== ETL FINALIZADO ===")
+    # 5. Sembrar roles, usuarios y configuraciones básicas
+    print("=== INICIANDO SEMBRADO DE BASE DE DATOS ===")
+    seed_all()
+    
+    print("=== ETL Y SEMBRADO FINALIZADOS ===")
 
 if __name__ == "__main__":
     main()

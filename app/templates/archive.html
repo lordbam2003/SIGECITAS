@@ -45,11 +45,11 @@
             
             <form id="checkout-form" onsubmit="event.preventDefault(); submitCheckout();">
                 <!-- Autocomplete Asegurado -->
-                <div class="mb-3">
+                <div class="mb-3 position-relative">
                     <label class="form-label">Buscar Paciente</label>
                     <input type="text" id="chk-px-search" class="form-control" placeholder="DNI o Nombres..." autocomplete="off" required>
                     <input type="hidden" id="chk-patient-id" name="patient_id">
-                    <div id="chk-px-autocomplete" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(33.3% - 40px);"></div>
+                    <div id="chk-px-autocomplete" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 200px; overflow-y: auto;"></div>
                 </div>
 
                 <div id="checkout-fields" style="display: none;">

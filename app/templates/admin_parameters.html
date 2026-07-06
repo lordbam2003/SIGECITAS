@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+
+{% block title %}Configuración del Sistema - Hospital Quillabamba{% endblock %}
+{% block header_title %}Configuración de Parámetros Globales{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card border-0 bg-white p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h4 class="font-weight-bold text-dark mb-1"><i class="fa-solid fa-sliders text-primary"></i> Configuración de Parámetros</h4>
+                    <p class="text-muted mb-0">Gestione y adapte los valores operativos del sistema en tiempo real.</p>
+                </div>
+            </div>
+
+            <!-- Navegación por Pestañas (Tabs) -->
+            <ul class="nav nav-tabs card-header-tabs mb-4" id="configTabs" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" id="general-tab" data-bs-toggle="tab" data-bs-target="#general" type="button" role="tab" aria-controls="general" aria-selected="true">
+                        <i class="fa-solid fa-hospital me-2 text-primary"></i>General
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" id="sms-tab" data-bs-toggle="tab" data-bs-target="#sms" type="button" role="tab" aria-controls="sms" aria-selected="false">
+                        <i class="fa-solid fa-comment-sms me-2 text-success"></i>Notificaciones SMS
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" id="printer-tab" data-bs-toggle="tab" data-bs-target="#printer" type="button" role="tab" aria-controls="printer" aria-selected="false">
+                        <i class="fa-solid fa-print me-2 text-info"></i>Ticketera de Archivo
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" id="admission-tab" data-bs-toggle="tab" data-bs-target="#admission" type="button" role="tab" aria-controls="admission" aria-selected="false">
+                        <i class="fa-solid fa-business-time me-2 text-warning"></i>Horarios de Admisión
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" id="maintenance-tab" data-bs-toggle="tab" data-bs-target="#maintenance" type="button" role="tab" aria-controls="maintenance" aria-selected="false">
+                        <i class="fa-solid fa-triangle-exclamation me-2 text-danger"></i>Mantenimiento
+                    </button>
+                </li>
+            </ul>
+
+            <!-- Contenido de las Pestañas -->
+            <form id="config-form" onsubmit="event.preventDefault(); saveConfigs();">
+                <div class="tab-content border p-4 rounded-3 bg-light bg-opacity-25" id="configTabsContent">
+                    
+                    <!-- Pestaña 1: General (Establecimiento y Reglas Básicas) -->
+                    <div class="tab-pane fade show active" id="general" role="tabpanel" aria-labelledby="general-tab">
+                        <h5 class="text-primary font-weight-bold mb-3"><i class="fa-solid fa-circle-info"></i> Datos del Hospital y Reglas Operativas</h5>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Código RENAES Local</label>
+                                <input type="text" class="form-control" name="RENAES_LOCAL" value="{{ configs['RENAES_LOCAL'].valor }}" required>
+                                <div class="form-text">Código único de la IPRESS adscrita (ej: 00002421 para Hospital Quillabamba).</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Nombre del Establecimiento</label>
+                                <input type="text" class="form-control" name="NOMBRE_ESTABLECIMIENTO" value="{{ configs['NOMBRE_ESTABLECIMIENTO'].valor }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Citas Mínimas por Turno Programado</label>
+                                <input type="number" class="form-control" name="MIN_CUPOS_TURNO" min="1" value="{{ configs['MIN_CUPOS_TURNO'].valor }}" required>
+                                <div class="form-text">Límite mínimo de cupos (por defecto 16) requerido al registrar programaciones médicas.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pestaña 2: Notificaciones SMS -->
+                    <div class="tab-pane fade" id="sms" role="tabpanel" aria-labelledby="sms-tab">
+                        <h5 class="text-success font-weight-bold mb-3"><i class="fa-solid fa-comment-dots"></i> Integración del Gateway SMS</h5>
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input" type="checkbox" role="switch" name="SEND_SMS" id="chk-send-sms" {% if configs['SEND_SMS'].valor == 'true' %}checked{% endif %}>
+                            <label class="form-check-label font-weight-bold" for="chk-send-sms">Habilitar Envío Automático de SMS de Confirmación</label>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Usuario SMS (Gateway)</label>
+                                <input type="text" class="form-control" name="SMS_USER" value="{{ configs['SMS_USER'].valor }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Contraseña SMS (Key/Token)</label>
+                                <input type="password" class="form-control" name="SMS_PASS" value="{{ configs['SMS_PASS'].valor }}">
+                            </div>
+                            <div class="col-md-12">
+                                <label class="form-label font-weight-bold">URL del Endpoint del Gateway de SMS</label>
+                                <input type="url" class="form-control" name="SMS_GATEWAY_URL" value="{{ configs['SMS_GATEWAY_URL'].valor }}" required>
+                                <div class="form-text">Endpoint API externo (ej: https://api.sms-gate.app/3rdparty/v1/message).</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pestaña 3: Impresora de Tickets -->
+                    <div class="tab-pane fade" id="printer" role="tabpanel" aria-labelledby="printer-tab">
+                        <h5 class="text-info font-weight-bold mb-3"><i class="fa-solid fa-print"></i> Conexión de Impresora y Ventanas de Horario</h5>
+                        
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input" type="checkbox" role="switch" name="ENABLE_TICKET_PRINTING" id="chk-enable-print" {% if configs['ENABLE_TICKET_PRINTING'].valor == 'true' %}checked{% endif %}>
+                            <label class="form-check-label font-weight-bold" for="chk-enable-print">Habilitar Conexión e Impresión Física de Tickets</label>
+                        </div>
+                        
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4">
+                                <label class="form-label font-weight-bold">Dirección IP de la Ticketera</label>
+                                <input type="text" class="form-control" name="PRINTER_IP" value="{{ configs['PRINTER_IP'].valor }}">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label font-weight-bold">Puerto TCP de la Ticketera</label>
+                                <input type="number" class="form-control" name="PRINTER_PORT" value="{{ configs['PRINTER_PORT'].valor }}">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label font-weight-bold">Límite Máximo de Tickets por Lote</label>
+                                <input type="number" class="form-control" name="MAX_TICKETS_BATCH" min="1" value="{{ configs['MAX_TICKETS_BATCH'].valor }}">
+                                <div class="form-text">Cantidad máxima de tickets a imprimir de un solo bloque (ej: 15).</div>
+                            </div>
+                        </div>
+
+                        <hr>
+                        <h6 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-clock text-info"></i> Horarios Permitidos de Impresión Física</h6>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Citas para **Hoy** (Hora de Inicio)</label>
+                                <input type="time" class="form-control" name="sch_today_start" value="{{ schedules.get('today_start', '06:00:00') }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Citas para **Hoy** (Hora de Cierre)</label>
+                                <input type="time" class="form-control" name="sch_today_end" value="{{ schedules.get('today_end', '15:00:00') }}" required>
+                            </div>
+                            <div class="col-md-12">
+                                <label class="form-label">Citas para **Mañana** (Imprimir a partir de)</label>
+                                <input type="time" class="form-control" name="sch_tomorrow_start" value="{{ schedules.get('tomorrow_start', '12:00:00') }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Día **Sábado** (Hora de Inicio)</label>
+                                <input type="time" class="form-control" name="sch_saturday_start" value="{{ schedules.get('saturday_start', '06:00:00') }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Día **Sábado** (Hora de Cierre)</label>
+                                <input type="time" class="form-control" name="sch_saturday_end" value="{{ schedules.get('saturday_end', '09:00:00') }}" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pestaña 4: Horarios de Entrega Admisión -->
+                    <div class="tab-pane fade" id="admission" role="tabpanel" aria-labelledby="admission-tab">
+                        <h5 class="text-warning font-weight-bold mb-3"><i class="fa-solid fa-user-clock"></i> Horario de Entrega de Citas (Admisión)</h5>
+                        <p class="text-muted">Delimita el rango de horario permitido para que el personal asistencial y de admisión entregue citas en ventanilla.</p>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Hora de Inicio Autorizada</label>
+                                <input type="time" class="form-control" name="adm_start" value="{{ adm_hours.get('start', '00:00:00') }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label font-weight-bold">Hora de Cierre Autorizada</label>
+                                <input type="time" class="form-control" name="adm_end" value="{{ adm_hours.get('end', '23:59:59') }}" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pestaña 5: Modo Mantenimiento -->
+                    <div class="tab-pane fade" id="maintenance" role="tabpanel" aria-labelledby="maintenance-tab">
+                        <h5 class="text-danger font-weight-bold mb-3"><i class="fa-solid fa-triangle-exclamation"></i> Zona de Peligro: Mantenimiento del Sistema</h5>
+                        
+                        <div class="alert alert-danger d-flex align-items-center gap-3 py-3" role="alert">
+                            <i class="fa-solid fa-circle-exclamation fs-3"></i>
+                            <div>
+                                <strong>¡ADVERTENCIA!</strong> Activar el modo mantenimiento desconectará inmediatamente a todos los operadores (admisión, seguros y archivo) y les impedirá usar las interfaces del sistema. Solo los usuarios con rol de administrador (ADMIN) podrán entrar.
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-3 mt-4">
+                            <input class="form-check-input" type="checkbox" role="switch" name="MAINTENANCE_MODE" id="chk-maintenance" {% if configs['MAINTENANCE_MODE'].valor == 'true' %}checked{% endif %}>
+                            <label class="form-check-label font-weight-bold text-danger fs-5" for="chk-maintenance">ACTIVAR MODO MANTENIMIENTO GLOBAL</label>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Botón de Guardado -->
+                <div class="mt-4 text-end">
+                    <button type="submit" class="btn btn-primary px-5 py-2 fs-6">
+                        <i class="fa-solid fa-floppy-disk me-2"></i> Guardar Cambios
+                    </button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function saveConfigs() {
+        const form = document.getElementById("config-form");
+        const formData = new FormData(form);
+
+        Swal.fire({
+            title: "¿Guardar Cambios?",
+            text: "Se aplicarán de inmediato todas las configuraciones del sistema.",
+            icon: "question",
+            showCancelButton: true,
+            confirmButtonText: "Sí, Guardar",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-primary px-4 me-2',
+                cancelButton: 'btn btn-outline-secondary px-4'
+            },
+            buttonsStyling: false
+        }).then((result) => {
+            if (result.isConfirmed) {
+                Swal.fire({
+                    title: "Guardando...",
+                    allowOutsideClick: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
+                });
+
+                fetch("/web/admin/parameters/save", {
+                    method: "POST",
+                    body: formData
+                })
+                .then(res => res.json())
+                .then(data => {
+                    Swal.close();
+                    if (data.status === "success") {
+                        Swal.fire({
+                            title: "¡Configurado!",
+                            text: data.message,
+                            icon: "success",
+                            confirmButtonText: "Aceptar",
+                            customClass: {
+                                confirmButton: 'btn btn-success px-4'
+                            },
+                            buttonsStyling: false
+                        }).then(() => {
+                            window.location.reload();
+                        });
+                    } else {
+                        Swal.fire({
+                            title: "Error",
+                            text: data.detail || "Error desconocido al guardar.",
+                            icon: "error",
+                            confirmButtonText: "Aceptar",
+                            customClass: {
+                                confirmButton: 'btn btn-danger px-4'
+                            },
+                            buttonsStyling: false
+                        });
+                    }
+                })
+                .catch(err => {
+                    Swal.close();
+                    Swal.fire("Error de Conexión", err.message, "error");
+                });
+            }
+        });
+    }
+</script>
+{% endblock %}

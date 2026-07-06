@@ -15,12 +15,12 @@
                 </button>
             </div>
             
-            <div class="mb-4">
+            <div class="mb-4 position-relative">
                 <div class="input-group">
                     <span class="input-group-text bg-light border-0"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
                     <input type="text" id="search-input" class="form-control bg-light border-0" placeholder="Ingrese DNI, HCL o nombres..." autocomplete="off">
                 </div>
-                <div id="autocomplete-results" class="list-group mt-2 shadow-sm" style="display: none; position: absolute; z-index: 1000; width: calc(50% - 24px);"></div>
+                <div id="autocomplete-results" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 250px; overflow-y: auto;"></div>
             </div>
 
             <!-- Ficha del Paciente Seleccionado -->

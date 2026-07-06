@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Table
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Table, DateTime, func
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -45,3 +45,18 @@ class Professional(Base):
     @property
     def full_name(self) -> str:
         return f"{self.apellido_paterno} {self.apellido_materno}, {self.nombres}"
+
+class ProfessionalAssignmentLog(Base):
+    __tablename__ = "auditoria_asignacion_profesionales"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    id_profesional = Column(Integer, ForeignKey("profesionales.id", ondelete="CASCADE"), nullable=False)
+    id_servicio = Column(Integer, ForeignKey("servicios.id", ondelete="CASCADE"), nullable=False)
+    accion = Column(String(50), nullable=False) # ASIGNAR, DESASIGNAR
+    fecha_registro = Column(DateTime, default=func.now(), nullable=False)
+    registrado_por = Column(Integer, ForeignKey("users.id"), nullable=False)
+    observaciones = Column(String(255), nullable=True)
+
+    profesional = relationship("Professional")
+    servicio = relationship("Service")
+    usuario = relationship("User")

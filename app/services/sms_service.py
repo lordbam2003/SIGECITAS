@@ -5,8 +5,37 @@ class SmsService:
     @staticmethod
     async def send_confirmation_sms(phone: str, appointment_date: str, shift: str, service_name: str) -> bool:
         """Envía un SMS de confirmación de cita a través de sms-gate.app de forma asíncrona."""
-        if not settings.SEND_SMS:
-            print("Notificación SMS deshabilitada en variables de entorno.")
+        from app.database import SessionLocal
+        from app.models.tracking import SystemConfig
+
+        send_sms = settings.SEND_SMS
+        sms_user = settings.SMS_USER
+        sms_pass = settings.SMS_PASS
+        url = "https://api.sms-gate.app/3rdparty/v1/message"
+
+        try:
+            db = SessionLocal()
+            cfg_send = db.query(SystemConfig).filter_by(clave="SEND_SMS").first()
+            if cfg_send:
+                send_sms = cfg_send.valor.strip().lower() in ("true", "1", "yes")
+            
+            cfg_user = db.query(SystemConfig).filter_by(clave="SMS_USER").first()
+            if cfg_user:
+                sms_user = cfg_user.valor.strip()
+                
+            cfg_pass = db.query(SystemConfig).filter_by(clave="SMS_PASS").first()
+            if cfg_pass:
+                sms_pass = cfg_pass.valor.strip()
+                
+            cfg_url = db.query(SystemConfig).filter_by(clave="SMS_GATEWAY_URL").first()
+            if cfg_url:
+                url = cfg_url.valor.strip()
+            db.close()
+        except Exception as e:
+            print(f"SMS: Error al resolver configuraciones dinámicas desde BD: {e}")
+
+        if not send_sms:
+            print("Notificación SMS deshabilitada en variables de entorno o configuraciones del sistema.")
             return False
 
         if not phone or len(phone) < 9:
@@ -33,14 +62,12 @@ class SmsService:
             f"TURNO: {shift} en el SERVICIO {short_service}. Por favor, acudir con anticipacion. "
             f"El paciente debe portar siempre su DNI Y/O Referencia."
         )
-
-        url = "https://api.sms-gate.app/3rdparty/v1/message"
         payload = {
             "message": message_text,
             "phoneNumbers": [clean_phone]
         }
         
-        auth = (settings.SMS_USER, settings.SMS_PASS)
+        auth = (sms_user, sms_pass)
         headers = {"Content-Type": "application/json"}
 
         try:

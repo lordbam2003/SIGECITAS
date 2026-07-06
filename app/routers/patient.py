@@ -125,17 +125,26 @@ async def search_patients(q: str = Query(..., min_length=3), db: Session = Depen
                 
             db.commit()
 
-    # 2. Realizar la consulta local en MySQL
-    patients = db.query(Patient).filter(
-        or_(
-            Patient.numero_documento.like(f"%{q_clean}%"),
-            Patient.nro_historia_clinica.like(f"%{q_clean}%"),
-            Patient.numero_seguro.like(f"%{q_clean}%"),
-            Patient.nombres.like(f"%{q_clean}%"),
-            Patient.apellido_paterno.like(f"%{q_clean}%"),
-            Patient.apellido_materno.like(f"%{q_clean}%")
-        )
-    ).limit(10).all()
+    # 2. Realizar la consulta local en MySQL por aproximación (tokenización por espacios)
+    query_local = db.query(Patient)
+    tokens = [t.strip() for t in q_clean.split() if t.strip()]
+    if tokens:
+        from sqlalchemy import and_
+        for token in tokens:
+            query_local = query_local.filter(
+                or_(
+                    Patient.numero_documento.like(f"%{token}%"),
+                    Patient.nro_historia_clinica.like(f"%{token}%"),
+                    Patient.numero_seguro.like(f"%{token}%"),
+                    Patient.nombres.like(f"%{token}%"),
+                    Patient.apellido_paterno.like(f"%{token}%"),
+                    Patient.apellido_materno.like(f"%{token}%")
+                )
+            )
+    else:
+        query_local = query_local.filter(False) # No retornar nada si está vacío
+
+    patients = query_local.limit(10).all()
     
     return [
         {
@@ -438,3 +447,30 @@ def update_patient(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al actualizar paciente: {e}")
+
+@router.get("/{patient_id}/validate-sis")
+async def validate_patient_sis(patient_id: int, db: Session = Depends(get_db)):
+    """Valida el estado del SIS del paciente contra el webservice externo en tiempo real."""
+    patient = db.query(Patient).filter_by(id=patient_id).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Paciente no encontrado.")
+        
+    # Solo validar si su financiador es SIS
+    if patient.id_financiador != 2:
+        return {"valid": True, "is_sis": False, "reason": "El paciente no cuenta con financiamiento SIS."}
+        
+    doc_to_check = patient.numero_documento
+    # Si es un documento temporal autogenerado (SD-), usar el número de seguro
+    if doc_to_check.startswith("SD-") and patient.numero_seguro:
+        doc_to_check = patient.numero_seguro.replace("SIS-", "")
+        
+    res = await SisValidationService.validate_sis_status(doc_to_check, db=db)
+    return {
+        "valid": res["valid"],
+        "is_sis": True,
+        "reason": res["reason"],
+        "requires_referral": res.get("requires_referral", False),
+        "renaes_origen": res.get("renaes_origen"),
+        "renaes": res.get("renaes"),
+        "full_name": res.get("full_name")
+    }
