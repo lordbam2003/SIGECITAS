@@ -533,40 +533,44 @@
     const searchInput = document.getElementById("search-input");
     const resultsContainer = document.getElementById("autocomplete-results");
 
-    searchInput.addEventListener("input", function() {
-        const query = this.value.trim();
-        if (query.length < 3) {
-            resultsContainer.style.display = "none";
-            return;
-        }
+    searchInput.addEventListener("keydown", function(e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            const query = this.value.trim();
+            if (query.length < 3) {
+                resultsContainer.style.display = "none";
+                return;
+            }
 
-        fetch(`/patients/search?q=${encodeURIComponent(query)}`)
-            .then(res => res.json())
-            .then(data => {
-                resultsContainer.innerHTML = "";
-                if (data.length === 0) {
-                    resultsContainer.style.display = "none";
-                    return;
-                }
+            fetch(`/patients/search?q=${encodeURIComponent(query)}`)
+                .then(res => res.json())
+                .then(data => {
+                    resultsContainer.innerHTML = "";
+                    if (data.length === 0) {
+                        resultsContainer.style.display = "none";
+                        Swal.fire("Sin Resultados", "No se encontró ningún paciente con el criterio ingresado.", "info");
+                        return;
+                    }
 
-                data.forEach(p => {
-                    const item = document.createElement("button");
-                    item.type = "button";
-                    item.className = "list-group-item list-group-item-action border-0 py-3";
-                    item.innerHTML = `
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong>${p.full_name}</strong> <br>
-                                <small class="text-muted">Doc: ${p.document} | HCL: ${p.hcl}</small>
+                    data.forEach(p => {
+                        const item = document.createElement("button");
+                        item.type = "button";
+                        item.className = "list-group-item list-group-item-action border-0 py-3";
+                        item.innerHTML = `
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>${p.full_name}</strong> <br>
+                                    <small class="text-muted">Doc: ${p.document} | HCL: ${p.hcl}</small>
+                                </div>
+                                <span class="badge bg-secondary">${p.financiador}</span>
                             </div>
-                            <span class="badge bg-secondary">${p.financiador}</span>
-                        </div>
-                    `;
-                    item.addEventListener("click", () => selectPatient(p));
-                    resultsContainer.appendChild(item);
+                        `;
+                        item.addEventListener("click", () => selectPatient(p));
+                        resultsContainer.appendChild(item);
+                    });
+                    resultsContainer.style.display = "block";
                 });
-                resultsContainer.style.display = "block";
-            });
+        }
     });
 
     document.addEventListener("click", function(e) {
