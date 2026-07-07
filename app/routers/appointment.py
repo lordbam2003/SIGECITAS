@@ -251,6 +251,171 @@ def cancel_appointment(
     db.commit()
     return {"status": "success", "message": "Cita cancelada correctamente."}
 
+@router.post("/{appointment_id}/reschedule")
+def reschedule_appointment(
+    appointment_id: int,
+    request: Request,
+    id_programacion: int = Form(...),
+    is_adicional: bool = Form(False),
+    db: Session = Depends(get_db)
+):
+    """Reprograma una cita existente a un nuevo turno/horario."""
+    operator_id = request.session.get("user_id", 1)
+    
+    # 1. Obtener la cita original
+    old_appt = db.query(Appointment).filter_by(id=appointment_id).first()
+    if not old_appt:
+        raise HTTPException(status_code=404, detail="Cita original no encontrada.")
+        
+    if old_appt.estado in ["CANCELADA", "ATENDIDA", "REPROGRAMADA"]:
+        raise HTTPException(status_code=400, detail="No se puede reprogramar una cita ya cancelada, atendida o reprogramada.")
+        
+    # 2. Obtener el nuevo turno
+    new_prog = db.query(ProgramacionTurno).join(Service).filter(
+        ProgramacionTurno.id == id_programacion,
+        Service.activo == True,
+        ProgramacionTurno.estado == "ACTIVO"
+    ).first()
+    if not new_prog:
+        raise HTTPException(status_code=404, detail="El turno destino seleccionado no existe, está inactivo o pertenece a un servicio inactivo.")
+        
+    # 3. Validar cupos si no es adicional
+    if not is_adicional and new_prog.cupos_disponibles <= 0:
+        raise HTTPException(status_code=400, detail="El turno seleccionado no cuenta con cupos disponibles.")
+        
+    # 4. Calcular número de cupo y hora estimada de atención
+    citas_existentes = db.query(Appointment).filter(
+        Appointment.id_programacion == id_programacion,
+        Appointment.estado.in_(["RESERVADA", "ATENDIDA"])
+    ).count()
+    cupo_nro = citas_existentes + 1
+    
+    import datetime as dt
+    start_dt = dt.datetime.combine(new_prog.fecha, new_prog.hora_inicio)
+    estimated_time = start_dt + dt.timedelta(minutes=(new_prog.intervalo_minutos * (cupo_nro - 1)))
+    
+    # 5. Crear la nueva cita (copiando paciente, financiador, etc.)
+    new_appt = Appointment(
+        id_paciente=old_appt.id_paciente,
+        id_programacion=id_programacion,
+        fecha_hora=estimated_time,
+        numero_cupo=cupo_nro,
+        id_financiador=old_appt.id_financiador,
+        id_referencia=old_appt.id_referencia,
+        id_autorizacion_convenio=old_appt.id_autorizacion_convenio,
+        estado="RESERVADA",
+        es_cita_web=old_appt.es_cita_web,
+        es_adicional=is_adicional,
+        numero_comprobante=old_appt.numero_comprobante,
+        created_by=operator_id,
+        updated_by=operator_id
+    )
+    db.add(new_appt)
+    db.flush()
+    
+    # 6. Actualizar la cita anterior a "REPROGRAMADA" y enlazarla
+    old_appt.estado = "REPROGRAMADA"
+    old_appt.id_cita_reprogramada = new_appt.id
+    old_appt.updated_by = operator_id
+    db.add(old_appt)
+    
+    # 7. Liberar cupo del turno anterior (si no era adicional)
+    old_prog = old_appt.programacion
+    if old_prog and not old_appt.es_adicional:
+        old_prog.cupos_disponibles = min(old_prog.cupos_totales, old_prog.cupos_disponibles + 1)
+        db.add(old_prog)
+        
+    # 8. Ocupar cupo del nuevo turno (si no es adicional)
+    if not is_adicional:
+        new_prog.cupos_disponibles = max(0, new_prog.cupos_disponibles - 1)
+        db.add(new_prog)
+        
+    # 9. Registrar logs de auditoría
+    log_old = CitaCambioEstado(
+        id_cita=old_appt.id,
+        estado_anterior="RESERVADA",
+        estado_nuevo="REPROGRAMADA",
+        cambiado_por=operator_id,
+        motivo=f"Cita reprogramada a la nueva cita ID {new_appt.id}."
+    )
+    log_new = CitaCambioEstado(
+        id_cita=new_appt.id,
+        estado_anterior="NINGUNO",
+        estado_nuevo="RESERVADA",
+        cambiado_por=operator_id,
+        motivo=f"Reserva creada por reprogramación desde la cita ID {old_appt.id}."
+    )
+    db.add_all([log_old, log_new])
+    
+    # 10. Agregar a cola de impresión para que el archivo imprima el nuevo ticket
+    print_job = ColaImpresion(
+        id_cita=new_appt.id,
+        estado_impresion_PN='N'
+    )
+    db.add(print_job)
+    
+    db.commit()
+    return {"status": "success", "message": "Cita reprogramada exitosamente.", "new_appointment_id": new_appt.id}
+
+@router.post("/{appointment_id}/update")
+def update_appointment_details(
+    appointment_id: int,
+    request: Request,
+    id_financiador: int = Form(...),
+    numero_comprobante: str = Form(None),
+    numero_referencia: str = Form(None),
+    codigo_ipress_origen: str = Form(None),
+    db: Session = Depends(get_db)
+):
+    """Modifica detalles de financiamiento o comprobante de una cita programada."""
+    operator_id = request.session.get("user_id", 1)
+    appt = db.query(Appointment).filter_by(id=appointment_id).first()
+    if not appt:
+        raise HTTPException(status_code=404, detail="Cita no encontrada.")
+        
+    if appt.estado in ["CANCELADA", "REPROGRAMADA"]:
+        raise HTTPException(status_code=400, detail="No se pueden modificar detalles de citas canceladas o reprogramadas.")
+        
+    # Validaciones específicas por financiador
+    if id_financiador == 1: # Particular
+        if not numero_comprobante or not numero_comprobante.strip():
+            raise HTTPException(status_code=400, detail="Para pacientes particulares, se requiere ingresar el número de comprobante.")
+        appt.numero_comprobante = numero_comprobante.strip()
+        appt.id_referencia = None
+    else:
+        # Si es SIS, vincular o actualizar número de referencia
+        if numero_referencia and numero_referencia.strip():
+            # Buscar o crear referencia
+            ref = db.query(Referencia).filter_by(id_paciente=appt.id_paciente, numero_referencia=numero_referencia.strip()).first()
+            if not ref:
+                ref = Referencia(
+                    id_paciente=appt.id_paciente,
+                    numero_referencia=numero_referencia.strip(),
+                    codigo_ipress_origen=codigo_ipress_origen.strip() if codigo_ipress_origen else "111111",
+                    fecha_emision=date.today(),
+                    id_servicio_destino=appt.programacion.id_servicio,
+                    diagnostico_cie10="Z000",
+                    estado="APROBADA"
+                )
+                db.add(ref)
+                db.flush()
+            else:
+                if codigo_ipress_origen and codigo_ipress_origen.strip():
+                    ref.codigo_ipress_origen = codigo_ipress_origen.strip()
+                    db.add(ref)
+            appt.id_referencia = ref.id
+            appt.numero_comprobante = None
+        else:
+            appt.id_referencia = None
+            appt.numero_comprobante = None
+               
+    appt.id_financiador = id_financiador
+    appt.updated_by = operator_id
+    
+    db.add(appt)
+    db.commit()
+    return {"status": "success", "message": "Datos de la cita actualizados correctamente."}
+
 @router.get("/convenios")
 def list_patient_convenios(patient_id: int, db: Session = Depends(get_db)):
     """Lista las autorizaciones/cartas de garantía activas y registradas de un paciente."""

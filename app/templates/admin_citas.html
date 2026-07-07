@@ -1,0 +1,1091 @@
+{% extends "base.html" %}
+
+{% block title %}Bandeja de Citas Programadas - Hospital Quillabamba{% endblock %}
+{% block header_title %}Bandeja de Citas Programadas y Archivo Clínico{% endblock %}
+
+{% block content %}
+<!-- KPIs SUPERIORES -->
+<div class="row g-4 mb-4">
+    <div class="col-12 col-md-4">
+        <div class="card border-0 shadow-sm text-white" style="background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); border-radius: 16px;">
+            <div class="card-body p-4 d-flex align-items-center justify-content-between">
+                <div>
+                    <h6 class="text-uppercase text-white-50 font-weight-bold mb-1" style="font-size: 0.8rem; letter-spacing: 0.5px;">Citas Programadas (Hoy)</h6>
+                    <h2 class="font-weight-bold mb-0" id="kpi-total">{{ kpis.total }}</h2>
+                </div>
+                <div class="bg-white bg-opacity-20 p-3 rounded-3">
+                    <i class="fa-solid fa-calendar-check fa-2x"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card border-0 shadow-sm text-white" style="background: linear-gradient(135deg, #10b981 0%, #047857 100%); border-radius: 16px;">
+            <div class="card-body p-4 d-flex align-items-center justify-content-between">
+                <div>
+                    <h6 class="text-uppercase text-white-50 font-weight-bold mb-1" style="font-size: 0.8rem; letter-spacing: 0.5px;">Historias Entregadas</h6>
+                    <h2 class="font-weight-bold mb-0" id="kpi-entregadas">{{ kpis.entregadas }}</h2>
+                </div>
+                <div class="bg-white bg-opacity-20 p-3 rounded-3">
+                    <i class="fa-solid fa-share-from-square fa-2x"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card border-0 shadow-sm text-white" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); border-radius: 16px;">
+            <div class="card-body p-4 d-flex align-items-center justify-content-between">
+                <div>
+                    <h6 class="text-uppercase text-white-50 font-weight-bold mb-1" style="font-size: 0.8rem; letter-spacing: 0.5px;">Pendientes de Entrega</h6>
+                    <h2 class="font-weight-bold mb-0" id="kpi-pendientes">{{ kpis.pendientes }}</h2>
+                </div>
+                <div class="bg-white bg-opacity-20 p-3 rounded-3">
+                    <i class="fa-solid fa-clock fa-2x"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- COLUMNA PRINCIPAL: FILTROS Y TABLA DE CITAS (8 COLUMNAS) -->
+    <div class="col-12 col-lg-8">
+        <!-- BARRA DE FILTROS -->
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-sliders text-secondary me-2"></i> Filtros de Búsqueda</h5>
+                <form method="GET" action="/web/admin/citas" id="filters-form">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Buscar Paciente</label>
+                            <input type="text" name="search" class="form-control" placeholder="DNI, Nombres o HCL..." value="{{ filters.search }}">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Fecha de Cita</label>
+                            <input type="date" name="fecha" id="filter-fecha-input" class="form-control" value="{{ filters.fecha }}" onchange="document.getElementById('filters-form').submit();">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Especialidad / Servicio</label>
+                            <select name="service_id" class="form-select" onchange="document.getElementById('filters-form').submit();">
+                                <option value="">Todas las especialidades</option>
+                                {% for srv in services %}
+                                <option value="{{ srv.id }}" {% if filters.service_id|string == srv.id|string %}selected{% endif %}>{{ srv.nombre }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Estado Cita</label>
+                            <select name="estado" class="form-select" onchange="document.getElementById('filters-form').submit();">
+                                <option value="">Todos</option>
+                                <option value="RESERVADA" {% if filters.estado == 'RESERVADA' %}selected{% endif %}>RESERVADA</option>
+                                <option value="ATENDIDA" {% if filters.estado == 'ATENDIDA' %}selected{% endif %}>ATENDIDA</option>
+                                <option value="CANCELADA" {% if filters.estado == 'CANCELADA' %}selected{% endif %}>CANCELADA</option>
+                                <option value="REPROGRAMADA" {% if filters.estado == 'REPROGRAMADA' %}selected{% endif %}>REPROGRAMADA</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label font-weight-bold text-secondary mb-1" style="font-size: 0.85rem;">Estado Historia Física</label>
+                            <select name="history_status" class="form-select" onchange="document.getElementById('filters-form').submit();">
+                                <option value="TODOS" {% if filters.history_status == 'TODOS' %}selected{% endif %}>Todos</option>
+                                <option value="ARCHIVO" {% if filters.history_status == 'ARCHIVO' %}selected{% endif %}>En Archivo</option>
+                                <option value="CONSULTORIO" {% if filters.history_status == 'CONSULTORIO' %}selected{% endif %}>En Consultorio</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end mt-3 gap-2">
+                        <a href="/web/admin/citas" class="btn btn-outline-secondary px-3" style="border-radius: 8px;"><i class="fa-solid fa-rotate-left"></i> Limpiar</a>
+                        <button type="submit" class="btn btn-primary px-4" style="border-radius: 8px;"><i class="fa-solid fa-magnifying-glass"></i> Filtrar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- TABLA DE CITAS -->
+        <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+            <div class="card-body p-4">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-light text-secondary" style="font-size: 0.85rem; font-weight: 600;">
+                            <tr>
+                                <th style="width: 80px;">Cupo / Hora</th>
+                                <th>Asegurado / Paciente</th>
+                                <th>Servicio / Médico</th>
+                                <th>Financiador / Pago</th>
+                                <th>FUA</th>
+                                <th>Historia Clínica Física</th>
+                                <th>Estado Cita</th>
+                                <th class="text-end" style="width: 180px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody style="font-size: 0.9rem;" id="citas-table-body">
+                            {% for item in appointments %}
+                            <tr>
+                                <td>
+                                    <strong class="text-dark">Cupo {{ item.numero_cupo }}</strong>
+                                    <span class="d-block text-muted small"><i class="fa-regular fa-clock me-1"></i>{{ item.fecha_hora.split(' ')[1] }}</span>
+                                </td>
+                                <td>
+                                    <strong class="text-dark">{{ item.patient_name }}</strong>
+                                    <span class="d-block text-muted small">
+                                        HCL: {{ item.hcl }} | DNI: {{ item.dni }} | {{ item.gender }} - {{ item.age }} años
+                                    </span>
+                                </td>
+                                <td>
+                                    <strong>{{ item.service_name }}</strong>
+                                    <span class="d-block text-muted small">Prof. {{ item.professional_name }}</span>
+                                </td>
+                                <td>
+                                    {% if item.financiador_id == 1 %}
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary">PARTICULAR</span>
+                                        {% if item.comprobante %}
+                                        <span class="d-block text-muted small font-monospace text-truncate" style="max-width: 120px;" title="Boleta: {{ item.comprobante }}">B: {{ item.comprobante }}</span>
+                                        {% endif %}
+                                    {% else %}
+                                        <span class="badge bg-success bg-opacity-10 text-success">{{ item.financiador_name }}</span>
+                                        {% if item.referencia %}
+                                        <span class="d-block text-muted small font-monospace text-truncate" style="max-width: 120px;" title="Ref: {{ item.referencia }} (IPRESS: {{ item.ipress_origen or 'N/A' }})">R: {{ item.referencia }}</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if item.fua_printed %}
+                                        <i class="fa-solid fa-print text-success" title="Impreso el {{ item.fua_print_date }}" style="font-size: 1.2rem; cursor: help;"></i>
+                                    {% else %}
+                                        <i class="fa-solid fa-print text-muted" title="Pendiente de Impresión" style="font-size: 1.2rem; opacity: 0.4;"></i>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if item.hcl_status_key == 'ARCHIVO' %}
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary p-2 mb-1" style="font-size: 0.8rem; font-weight: 500;">
+                                            <i class="fa-solid fa-box-archive me-1"></i> En Archivo
+                                        </span>
+                                        {% if item.estado in ['RESERVADA', 'ATENDIDA'] %}
+                                        <button type="button" class="btn btn-sm btn-outline-success d-block text-uppercase py-0 px-2 mt-1" style="font-size: 0.75rem;" onclick="openCheckoutModal({{ loop.index0 }})">
+                                            <i class="fa-solid fa-share-from-square"></i> Entregar
+                                        </button>
+                                        {% endif %}
+                                    {% else %}
+                                        <span class="badge bg-warning bg-opacity-10 text-warning p-2 mb-1" style="font-size: 0.8rem; font-weight: 500;" title="{{ item.hcl_status_text }}">
+                                            <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ item.hcl_status_text|truncate(15, True, '...') }}
+                                        </span>
+                                        {% if item.estado in ['RESERVADA', 'ATENDIDA'] %}
+                                        <button type="button" class="btn btn-sm btn-outline-warning d-block text-uppercase py-0 px-2 mt-1" style="font-size: 0.75rem;" onclick="confirmCheckin({{ item.hcl_movement_id }})">
+                                            <i class="fa-solid fa-box-arrow-in-down"></i> Retornar
+                                        </button>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if item.estado == 'RESERVADA' %}
+                                        <span class="badge bg-primary px-2 py-1" style="border-radius: 12px; font-size: 0.75rem;">RESERVADA</span>
+                                    {% elif item.estado == 'ATENDIDA' %}
+                                        <span class="badge bg-success px-2 py-1" style="border-radius: 12px; font-size: 0.75rem;">ATENDIDA</span>
+                                    {% elif item.estado == 'CANCELADA' %}
+                                        <span class="badge bg-danger px-2 py-1" style="border-radius: 12px; font-size: 0.75rem;">CANCELADA</span>
+                                    {% elif item.estado == 'REPROGRAMADA' %}
+                                        <span class="badge bg-info px-2 py-1" style="border-radius: 12px; font-size: 0.75rem;">REPROGRAMADA</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary" style="border-radius: 6px;" title="Ver detalles y auditoria" onclick="openDetailsModal({{ loop.index0 }})">
+                                        <i class="fa-solid fa-circle-info"></i>
+                                    </button>
+                                    {% if item.estado in ['RESERVADA', 'ATENDIDA'] %}
+                                    <button class="btn btn-sm btn-primary ms-1" style="border-radius: 6px;" title="Imprimir FUA" onclick="printFua({{ item.id }})">
+                                        <i class="fa-solid fa-file-pdf"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary ms-1" style="border-radius: 6px;" title="Modificar datos" onclick="openUpdateModal({{ loop.index0 }})">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-warning ms-1" style="border-radius: 6px;" title="Reprogramar cita" onclick="openRescheduleModal({{ loop.index0 }})">
+                                        <i class="fa-solid fa-calendar-day"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger ms-1" style="border-radius: 6px;" title="Cancelar cita" onclick="cancelAppointment({{ item.id }})">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                    {% endif %}
+                                    <button class="btn btn-sm btn-outline-info ms-1" style="border-radius: 6px;" title="Historial del Paciente" onclick="openHistoryModal({{ item.patient_id }}, '{{ item.patient_name }}')">
+                                        <i class="fa-solid fa-clock-rotate-left"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted">No se encontraron citas programadas con los filtros seleccionados.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- COLUMNA LATERAL: REGISTRO MASIVO POR LECTOR DE CÓDIGOS (4 COLUMNAS) -->
+    <div class="col-12 col-lg-4">
+        <div class="card border-0 shadow-sm position-sticky" style="top: 24px; border-radius: 16px;">
+            <div class="card-body p-4">
+                <h5 class="font-weight-bold text-dark mb-3">
+                    <i class="fa-solid fa-barcode text-success me-2"></i> Lector de Códigos (Lote)
+                </h5>
+                <p class="text-muted small mb-3">
+                    Escanee de forma continua el DNI o número de historia clínica (uno por línea). Cada escaneo generará un salto de línea automático.
+                </p>
+
+                <form id="bulk-scan-form" onsubmit="event.preventDefault(); submitBulkScan();">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Acción a Registrar</label>
+                        <select name="action" id="bulk-action" class="form-select" onchange="toggleBulkDestination();" required>
+                            <option value="ENTREGAR">REGISTRAR SALIDA (ENTREGAR)</option>
+                            <option value="RETORNAR">REGISTRAR RETORNO (RECIBIR)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3" id="bulk-destination-group">
+                        <label class="form-label font-weight-bold text-secondary">Destino Principal</label>
+                        <select name="destino" id="bulk-destino" class="form-select" onchange="toggleBulkDestination();">
+                            <option value="SERVICIO">CONSULTORIO / SERVICIO</option>
+                            <option value="HOSPITALIZACION">HOSPITALIZACION</option>
+                            <option value="CALIDAD">AUDITORIA DE CALIDAD</option>
+                            <option value="OTRO">OTRO DEPARTAMENTO</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3" id="bulk-fecha-atencion-group" style="display: block;">
+                        <label class="form-label font-weight-bold text-secondary">Fecha de Atención del Consultorio</label>
+                        <input type="date" name="fecha_atencion" id="bulk-fecha-atencion" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Códigos Escaneados</label>
+                        <textarea name="codes" id="bulk-codes" class="form-control font-monospace" rows="8" placeholder="Escriba o escanee códigos de DNI/Historias aquí..." style="font-size: 0.85rem;" required></textarea>
+                    </div>
+
+                    <button type="submit" class="btn btn-success w-100 py-2 font-weight-bold" style="border-radius: 10px;">
+                        <i class="fa-solid fa-circle-play me-2"></i> Procesar Lote Escaneado
+                    </button>
+                </form>
+
+                <!-- COLA ROJA DE RECHAZADOS -->
+                <div id="bulk-rejected-box" class="alert alert-danger mt-3" style="display: none; border-radius: 12px;">
+                    <h6 class="font-weight-bold mb-2">
+                        <i class="fa-solid fa-circle-exclamation me-1"></i> Códigos Rechazados (<span id="bulk-rejected-count">0</span>)
+                    </h6>
+                    <ul id="bulk-rejected-list" class="mb-0 ps-3 small" style="max-height: 150px; overflow-y: auto;">
+                        <!-- Se llena dinámicamente -->
+                    </ul>
+                    <div class="mt-2 text-end">
+                        <button class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.75rem;" onclick="clearRejectedList()">Limpiar Rechazados</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL DETALLES Y AUDITORÍA -->
+<div class="modal fade" id="detailsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark"><i class="fa-solid fa-circle-info text-primary"></i> Detalles de la Cita e Historial</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-3 mb-4 p-3 bg-light rounded-3">
+                    <div class="col-md-6"><strong>Paciente:</strong> <span id="lbl-det-paciente"></span></div>
+                    <div class="col-md-6"><strong>Historia Clínica (HCL):</strong> <span id="lbl-det-hcl"></span></div>
+                    <div class="col-md-6"><strong>Especialidad:</strong> <span id="lbl-det-especialidad"></span></div>
+                    <div class="col-md-6"><strong>Médico Asignado:</strong> <span id="lbl-det-medico"></span></div>
+                    <div class="col-md-6"><strong>Fecha y Hora:</strong> <span id="lbl-det-fechahora"></span></div>
+                    <div class="col-md-6"><strong>Estado Actual:</strong> <span id="lbl-det-estado" class="badge"></span></div>
+                </div>
+
+                <!-- Línea de Tiempo de Estados -->
+                <h6 class="font-weight-bold text-dark mb-2"><i class="fa-solid fa-timeline text-secondary me-2"></i> Cambios de Estado (Auditoría)</h6>
+                <div class="table-responsive mb-4">
+                    <table class="table table-sm table-bordered" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Fecha / Hora</th>
+                                <th>Estado Anterior</th>
+                                <th>Estado Nuevo</th>
+                                <th>Modificado Por</th>
+                                <th>Motivo / Observación</th>
+                            </tr>
+                        </thead>
+                        <tbody id="det-logs-tbody">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Historial de Movimientos de la Historia Física -->
+                <h6 class="font-weight-bold text-dark mb-2"><i class="fa-solid fa-box-archive text-secondary me-2"></i> Historial de Movimientos de la Historia Física</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Fecha Salida</th>
+                                <th>Destino / Detalle</th>
+                                <th>Receptor</th>
+                                <th>Entregado Por</th>
+                                <th>Fecha Retorno</th>
+                                <th>Reingresado Por</th>
+                            </tr>
+                        </thead>
+                        <tbody id="det-moves-tbody">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL MODIFICAR DATOS -->
+<div class="modal fade" id="updateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark"><i class="fa-solid fa-pen-to-square text-primary"></i> Modificar Datos de Financiamiento</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="update-form" onsubmit="event.preventDefault(); submitUpdate();">
+                <input type="hidden" id="upd-cita-id">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Financiador</label>
+                        <select id="upd-financiador-id" name="id_financiador" class="form-select" onchange="toggleUpdateInputs();" required>
+                            {% for f in financiadores %}
+                            <option value="{{ f.id }}">{{ f.descripcion }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <!-- Input Particular -->
+                    <div class="mb-3" id="upd-particular-group">
+                        <label class="form-label font-weight-bold text-secondary">Número de Boleta de Caja</label>
+                        <input type="text" id="upd-comprobante" name="numero_comprobante" class="form-control" placeholder="Ejem: B001-00234">
+                    </div>
+
+                    <!-- Input SIS -->
+                    <div class="mb-3" id="upd-sis-group" style="display: none;">
+                        <div class="mb-3">
+                            <label class="form-label font-weight-bold text-secondary">Número de Hoja de Referencia</label>
+                            <input type="text" id="upd-referencia" name="numero_referencia" class="form-control" placeholder="Ejem: 0001294">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label font-weight-bold text-secondary">Código IPRESS Origen</label>
+                            <input type="text" id="upd-ipress-origen" name="codigo_ipress_origen" class="form-control" placeholder="Ejem: 00001923">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL REPROGRAMAR CITA -->
+<div class="modal fade" id="rescheduleModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark"><i class="fa-solid fa-calendar-day text-primary"></i> Reprogramar Cita Programada</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="reschedule-form" onsubmit="event.preventDefault(); submitReschedule();">
+                <input type="hidden" id="rep-cita-id">
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold text-secondary">Nueva Fecha de Atención</label>
+                            <input type="date" id="rep-fecha" class="form-control" required onchange="loadReprogramShifts();">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold text-secondary">Especialidad Destino</label>
+                            <select id="rep-service-id" class="form-select" required onchange="loadReprogramShifts();">
+                                {% for srv in services %}
+                                <option value="{{ srv.id }}">{{ srv.nombre }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Seleccione una Agenda/Turno Médico Disponible</label>
+                        <select id="rep-id-programacion" name="id_programacion" class="form-select" required>
+                            <option value="">-- Primero seleccione fecha y especialidad --</option>
+                        </select>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="rep-is-adicional" name="is_adicional" value="true">
+                        <label class="form-check-label text-warning font-weight-bold" for="rep-is-adicional">
+                            Programar como Cita Adicional (ignorar límite de cupos del turno)
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;">Reprogramar Cita</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL HISTORIAL COMPLETO DEL PACIENTE -->
+<div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Historial Cronológico de Citas</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <h6 class="font-weight-bold text-secondary mb-3">Paciente: <span id="lbl-his-paciente" class="text-dark"></span></h6>
+                <div class="table-responsive" style="max-height: 400px;">
+                    <table class="table table-sm table-hover align-middle" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Fecha y Hora</th>
+                                <th>Especialidad / Servicio</th>
+                                <th>Médico Profesional</th>
+                                <th>Financiador</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="his-citas-tbody">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL REGISTRAR ENTREGA (CHECKOUT) DE HISTORIA CLÍNICA (INDIVIDUAL) -->
+<div class="modal fade" id="checkoutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-dark"><i class="fa-solid fa-share-from-square text-success"></i> Registrar Salida de Historia Clínica Física</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="checkout-form" onsubmit="event.preventDefault(); submitCheckout();">
+                <input type="hidden" id="chk-patient-id" name="patient_id">
+                <input type="hidden" id="chk-cita-id" name="id_cita">
+                <div class="modal-body p-4">
+                    <div class="mb-3 p-3 bg-light rounded-3" style="font-size: 0.9rem;">
+                        <strong>Asegurado:</strong> <span id="chk-lbl-paciente"></span><br>
+                        <strong>N° Historia (HCL):</strong> <span id="chk-lbl-hcl"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Destino Principal</label>
+                        <select name="destino" id="chk-destino" class="form-select" onchange="toggleIndividualDestination();" required>
+                            <option value="SERVICIO">CONSULTORIO / SERVICIO</option>
+                            <option value="HOSPITALIZACION">HOSPITALIZACION</option>
+                            <option value="CALIDAD">AUDITORIA DE CALIDAD</option>
+                            <option value="OTRO">OTRO DEPARTAMENTO</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3" id="chk-fecha-atencion-group" style="display: block;">
+                        <label class="form-label font-weight-bold text-secondary">Fecha de Atención del Consultorio</label>
+                        <input type="date" name="fecha_atencion" id="chk-fecha-atencion" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Especificar Destino / Consultorio</label>
+                        <input type="text" id="chk-detalle-destino" name="detalle_destino" class="form-control" placeholder="Ejem: Consultorio de Medicina 3" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Nombre del Responsable que Recibe en Destino</label>
+                        <input type="text" name="responsable_recepcion" class="form-control" placeholder="Ejem: Enf. Rosa Meléndez" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Observaciones Adicionales</label>
+                        <textarea name="observaciones" class="form-control" rows="2" placeholder="Ejem: Préstamo prioritario de archivo..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-success px-4" style="border-radius: 10px;">Registrar Préstamo</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const appointmentsData = {{ appointments|tojson|safe }};
+    
+    let detailsModal = null;
+    let updateModal = null;
+    let rescheduleModal = null;
+    let historyModal = null;
+    let checkoutModal = null;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        detailsModal = new bootstrap.Modal(document.getElementById("detailsModal"));
+        updateModal = new bootstrap.Modal(document.getElementById("updateModal"));
+        rescheduleModal = new bootstrap.Modal(document.getElementById("rescheduleModal"));
+        historyModal = new bootstrap.Modal(document.getElementById("historyModal"));
+        checkoutModal = new bootstrap.Modal(document.getElementById("checkoutModal"));
+        
+        // Configurar min y default de fecha de atención del consultorio a hoy
+        const todayStr = new Date().toLocaleDateString('sv-SE'); // Formato YYYY-MM-DD local
+        const bulkDateInput = document.getElementById("bulk-fecha-atencion");
+        if (bulkDateInput) {
+            bulkDateInput.min = todayStr;
+            bulkDateInput.value = todayStr;
+        }
+        const chkDateInput = document.getElementById("chk-fecha-atencion");
+        if (chkDateInput) {
+            chkDateInput.min = todayStr;
+            chkDateInput.value = todayStr;
+        }
+
+        // Enfocar el input de códigos masivos al cargar la pantalla
+        document.getElementById("bulk-codes").focus();
+    });
+
+    // Cambiar la visualización del destino en el escaneo masivo
+    function toggleBulkDestination() {
+        const action = document.getElementById("bulk-action").value;
+        const destGroup = document.getElementById("bulk-destination-group");
+        const dateGroup = document.getElementById("bulk-fecha-atencion-group");
+        const destVal = document.getElementById("bulk-destino").value;
+
+        if (action === "ENTREGAR") {
+            destGroup.style.display = "block";
+            if (destVal === "SERVICIO") {
+                dateGroup.style.display = "block";
+                document.getElementById("bulk-fecha-atencion").required = true;
+            } else {
+                dateGroup.style.display = "none";
+                document.getElementById("bulk-fecha-atencion").required = false;
+            }
+        } else {
+            destGroup.style.display = "none";
+            dateGroup.style.display = "none";
+            document.getElementById("bulk-fecha-atencion").required = false;
+        }
+    }
+
+    // Cambiar la visualización del destino en la entrega individual
+    function toggleIndividualDestination() {
+        const destVal = document.getElementById("chk-destino").value;
+        const dateGroup = document.getElementById("chk-fecha-atencion-group");
+
+        if (destVal === "SERVICIO") {
+            dateGroup.style.display = "block";
+            document.getElementById("chk-fecha-atencion").required = true;
+        } else {
+            dateGroup.style.display = "none";
+            document.getElementById("chk-fecha-atencion").required = false;
+        }
+    }
+
+    // ABRIR DETALLES Y AUDITORIA
+    function openDetailsModal(index) {
+        const item = appointmentsData[index];
+        if (!item) return;
+
+        document.getElementById("lbl-det-paciente").innerText = item.patient_name;
+        document.getElementById("lbl-det-hcl").innerText = item.hcl;
+        document.getElementById("lbl-det-especialidad").innerText = item.service_name;
+        document.getElementById("lbl-det-medico").innerText = item.professional_name;
+        document.getElementById("lbl-det-fechahora").innerText = item.fecha_hora;
+        
+        const stateLbl = document.getElementById("lbl-det-estado");
+        stateLbl.innerText = item.estado;
+        stateLbl.className = "badge p-2 ";
+        if (item.estado === "RESERVADA") stateLbl.classList.add("bg-primary");
+        else if (item.estado === "ATENDIDA") stateLbl.classList.add("bg-success");
+        else if (item.estado === "CANCELADA") stateLbl.classList.add("bg-danger");
+        else if (item.estado === "REPROGRAMADA") stateLbl.classList.add("bg-info");
+
+        // Cargar logs de cambios de estado
+        const logsTbody = document.getElementById("det-logs-tbody");
+        logsTbody.innerHTML = "";
+        if (item.logs && item.logs.length > 0) {
+            item.logs.forEach(l => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td>${l.fecha}</td>
+                    <td><span class="badge bg-light text-dark">${l.anterior}</span></td>
+                    <td><span class="badge bg-secondary bg-opacity-10 text-secondary">${l.nuevo}</span></td>
+                    <td><strong>${l.usuario}</strong></td>
+                    <td>${l.motivo || ''}</td>
+                `;
+                logsTbody.appendChild(tr);
+            });
+        } else {
+            logsTbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">Sin registros de auditoría de estados.</td></tr>`;
+        }
+
+        // Cargar movimientos de historia clínica
+        const movesTbody = document.getElementById("det-moves-tbody");
+        movesTbody.innerHTML = "";
+        if (item.hcl_moves && item.hcl_moves.length > 0) {
+            item.hcl_moves.forEach(m => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td>${m.salida}</td>
+                    <td><strong>${m.destino}</strong> - ${m.detalle || ''}</td>
+                    <td>${m.receptor}</td>
+                    <td>${m.entregado_por}</td>
+                    <td>${m.retorno ? m.retorno : '<span class="text-warning"><i class="fa-solid fa-clock"></i> Fuera</span>'}</td>
+                    <td>${m.retornado_por || '-'}</td>
+                `;
+                movesTbody.appendChild(tr);
+            });
+        } else {
+            movesTbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No se registran movimientos para esta historia clínica física.</td></tr>`;
+        }
+
+        detailsModal.show();
+    }
+
+    // IMPRIMIR FUA
+    function printFua(appointmentId) {
+        window.open(`/reports/fua/${appointmentId}/download`, "_blank");
+        setTimeout(() => {
+            location.reload();
+        }, 1500);
+    }
+
+    // MODIFICAR DATOS (SIS/Particular y IPRESS Origen)
+    function openUpdateModal(index) {
+        const item = appointmentsData[index];
+        if (!item) return;
+
+        document.getElementById("upd-cita-id").value = item.id;
+        document.getElementById("upd-financiador-id").value = item.financiador_id;
+        document.getElementById("upd-comprobante").value = item.comprobante;
+        document.getElementById("upd-referencia").value = item.referencia;
+        document.getElementById("upd-ipress-origen").value = item.ipress_origen || "";
+
+        toggleUpdateInputs();
+        updateModal.show();
+    }
+
+    // Toggle inputs
+    function toggleUpdateInputs() {
+        const finId = document.getElementById("upd-financiador-id").value;
+        const partGrp = document.getElementById("upd-particular-group");
+        const sisGrp = document.getElementById("upd-sis-group");
+
+        if (finId == "1") { // Particular
+            partGrp.style.display = "block";
+            sisGrp.style.display = "none";
+        } else { // SIS
+            partGrp.style.display = "block";
+            sisGrp.style.display = "block"; // En SIS, a veces puede usar comprobante si es SIS pago adicional
+            // Ocultamos comprobante si solo aplica a particulares
+            partGrp.style.display = "none";
+        }
+    }
+
+    function submitUpdate() {
+        const citaId = document.getElementById("upd-cita-id").value;
+        const form = document.getElementById("update-form");
+        const formData = new FormData(form);
+
+        fetch(`/appointments/${citaId}/update`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                updateModal.hide();
+                Swal.fire({
+                    title: "¡Guardado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            } else {
+                Swal.fire("Error", data.detail || "No se pudo actualizar la cita.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error al procesar la solicitud.", "error");
+        });
+    }
+
+    // REPROGRAMAR CITA
+    function openRescheduleModal(index) {
+        const item = appointmentsData[index];
+        if (!item) return;
+
+        document.getElementById("rep-cita-id").value = item.id;
+        document.getElementById("rep-fecha").value = "";
+        document.getElementById("rep-service-id").value = item.service_id;
+        document.getElementById("rep-id-programacion").innerHTML = '<option value="">-- Primero seleccione fecha y especialidad --</option>';
+        document.getElementById("rep-is-adicional").checked = false;
+
+        rescheduleModal.show();
+    }
+
+    function loadReprogramShifts() {
+        const dateVal = document.getElementById("rep-fecha").value;
+        const serviceId = document.getElementById("rep-service-id").value;
+        const select = document.getElementById("rep-id-programacion");
+
+        if (!dateVal || !serviceId) return;
+
+        select.innerHTML = '<option value="">-- Cargando turnos médicos... --</option>';
+
+        fetch(`/appointments/shifts?service_id=${serviceId}&fecha=${dateVal}`)
+            .then(res => res.json())
+            .then(shifts => {
+                select.innerHTML = "";
+                if (shifts && shifts.length > 0) {
+                    shifts.forEach(s => {
+                        const opt = document.createElement("option");
+                        opt.value = s.id;
+                        opt.innerText = `${s.time} | Dr(a). ${s.professional} | Turno ${s.turno} (${s.cupos_disponibles} de ${s.cupos_totales} cupos)`;
+                        select.appendChild(opt);
+                    });
+                } else {
+                    const opt = document.createElement("option");
+                    opt.value = "";
+                    opt.innerText = "No hay turnos activos programados para este día.";
+                    select.appendChild(opt);
+                }
+            })
+            .catch(err => {
+                select.innerHTML = '<option value="">-- Error al cargar turnos --</option>';
+            });
+    }
+
+    function submitReschedule() {
+        const citaId = document.getElementById("rep-cita-id").value;
+        const form = document.getElementById("reschedule-form");
+        const formData = new FormData(form);
+
+        fetch(`/appointments/${citaId}/reschedule`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => {
+            if (!res.ok) {
+                return res.json().then(err => { throw new Error(err.detail || "Error al reprogramar") });
+            }
+            return res.json();
+        })
+        .then(data => {
+            if (data.status === "success") {
+                rescheduleModal.hide();
+                Swal.fire({
+                    title: "¡Reprogramada!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 2000,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            }
+        })
+        .catch(err => {
+            Swal.fire("Reprogramación Fallida", err.message, "error");
+        });
+    }
+
+    // CANCELAR CITA
+    function cancelAppointment(appointmentId) {
+        Swal.fire({
+            title: "¿Seguro de cancelar la cita?",
+            text: "Esta acción liberará el cupo programado de forma irreversible.",
+            icon: "warning",
+            input: "text",
+            inputPlaceholder: "Ingrese el motivo de la cancelación (obligatorio)",
+            showCancelButton: true,
+            confirmButtonText: "Sí, cancelar cita",
+            cancelButtonText: "No",
+            customClass: {
+                confirmButton: 'btn btn-danger px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false,
+            preConfirm: (value) => {
+                if (!value || !value.trim()) {
+                    Swal.showValidationMessage("Debe registrar obligatoriamente el motivo.");
+                }
+                return value;
+            }
+        }).then(result => {
+            if (result.isConfirmed) {
+                const formData = new FormData();
+                formData.append("motivo", result.value);
+
+                fetch(`/appointments/${appointmentId}/cancel`, {
+                    method: "POST",
+                    body: formData
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        Swal.fire({
+                            title: "¡Cancelada!",
+                            text: data.message,
+                            icon: "success",
+                            timer: 1500,
+                            showConfirmButton: false
+                        }).then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        Swal.fire("Error", data.detail || "No se pudo cancelar.", "error");
+                    }
+                });
+            }
+        });
+    }
+
+    // HISTORIAL COMPLETO DEL PACIENTE
+    function openHistoryModal(patientId, patientName) {
+        document.getElementById("lbl-his-paciente").innerText = patientName;
+        const tbody = document.getElementById("his-citas-tbody");
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3"><span class="spinner-border spinner-border-sm"></span> Cargando atenciones pasadas y futuras...</td></tr>';
+        
+        historyModal.show();
+
+        fetch(`/web/admin/citas/paciente/${patientId}/historial`)
+            .then(res => res.json())
+            .then(citas => {
+                tbody.innerHTML = "";
+                if (citas && citas.length > 0) {
+                    citas.forEach(c => {
+                        const tr = document.createElement("tr");
+                        let classBadge = "bg-primary";
+                        if (c.estado === "ATENDIDA") classBadge = "bg-success";
+                        else if (c.estado === "CANCELADA") classBadge = "bg-danger";
+                        else if (c.estado === "REPROGRAMADA") classBadge = "bg-info";
+
+                        tr.innerHTML = `
+                            <td><strong>${c.fecha_hora}</strong></td>
+                            <td>${c.servicio}</td>
+                            <td>${c.medico}</td>
+                            <td>${c.financiador}</td>
+                            <td><span class="badge ${classBadge}">${c.estado}</span></td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">El paciente no registra otras citas en el sistema.</td></tr>';
+                }
+            })
+            .catch(err => {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-3">Error al cargar historial.</td></tr>';
+            });
+    }
+
+    // REGISTRAR PRESTAMO/EGRESO (INDIVIDUAL)
+    function openCheckoutModal(index) {
+        const item = appointmentsData[index];
+        if (!item) return;
+
+        document.getElementById("chk-patient-id").value = item.patient_id;
+        document.getElementById("chk-cita-id").value = item.id;
+        document.getElementById("chk-lbl-paciente").innerText = item.patient_name;
+        document.getElementById("chk-lbl-hcl").innerText = item.hcl;
+
+        // Prefillar fecha de atención
+        const todayStr = new Date().toLocaleDateString('sv-SE');
+        const apptDate = item.fecha_hora.split(' ')[0];
+        const chkDateInput = document.getElementById("chk-fecha-atencion");
+        if (apptDate >= todayStr) {
+            chkDateInput.value = apptDate;
+        } else {
+            chkDateInput.value = todayStr;
+        }
+
+        document.getElementById("chk-destino").value = "SERVICIO";
+        document.getElementById("chk-detalle-destino").value = `Consultorio de ${item.service_name}`;
+        toggleIndividualDestination();
+
+        checkoutModal.show();
+    }
+
+    function submitCheckout() {
+        const form = document.getElementById("checkout-form");
+        const formData = new FormData(form);
+        formData.append("operator_id", "1");
+
+        fetch("/archive/checkout", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => {
+            if (!res.ok) {
+                return res.json().then(err => { throw new Error(err.detail || "Error al entregar historia") });
+            }
+            return res.json();
+        })
+        .then(data => {
+            if (data.status === "success") {
+                checkoutModal.hide();
+                Swal.fire({
+                    title: "¡Entregado!",
+                    text: data.message,
+                    icon: "success",
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => {
+                    location.reload();
+                });
+            }
+        })
+        .catch(err => {
+            Swal.fire("Entrega Rechazada", err.message, "error");
+        });
+    }
+
+    // REGISTRAR RETORNO FISICO (INDIVIDUAL)
+    function confirmCheckin(movementId) {
+        Swal.fire({
+            title: "¿Confirmar retorno de Historia?",
+            text: "Se registrará el reingreso físico del expediente al departamento de Archivo Clínico.",
+            icon: "question",
+            input: "text",
+            inputPlaceholder: "Observaciones opcionales del retorno...",
+            showCancelButton: true,
+            confirmButtonText: "Sí, ingresar",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-success px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false
+        }).then(result => {
+            if (result.isConfirmed) {
+                const body = new URLSearchParams();
+                body.append("operator_id", "1");
+                if (result.value) {
+                    body.append("observaciones", result.value);
+                }
+
+                fetch(`/archive/checkin/${movementId}`, {
+                    method: "POST",
+                    body: body
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        Swal.fire({
+                            title: "¡Reingresado!",
+                            text: data.message,
+                            icon: "success",
+                            timer: 1500,
+                            showConfirmButton: false
+                        }).then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        Swal.fire("Error", data.detail || "No se pudo registrar reingreso.", "error");
+                    }
+                })
+                .catch(err => {
+                    Swal.fire("Error", "Error de comunicación.", "error");
+                });
+            }
+        });
+    }
+
+    // PROCESAR CARGA MASIVA DE CÓDIGOS (LECTOR DE BARRAS)
+    function submitBulkScan() {
+        const form = document.getElementById("bulk-scan-form");
+        const formData = new FormData(form);
+        
+        // Obtener la fecha del filtro actual
+        const fecha = document.getElementById("filter-fecha-input").value;
+        formData.append("fecha", fecha);
+        formData.append("operator_id", "1");
+
+        fetch("/archive/checkout/bulk-scan", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                const processedCount = data.processed.length;
+                const rejectedCount = data.rejected.length;
+
+                // Actualizar la caja roja de rechazados
+                const rejectedBox = document.getElementById("bulk-rejected-box");
+                const rejectedList = document.getElementById("bulk-rejected-list");
+                const countBadge = document.getElementById("bulk-rejected-count");
+
+                if (rejectedCount > 0) {
+                    countBadge.innerText = rejectedCount;
+                    rejectedList.innerHTML = "";
+                    data.rejected.forEach(r => {
+                        const li = document.createElement("li");
+                        li.className = "mb-1 text-wrap";
+                        li.innerHTML = `<strong class="font-monospace">${r.code}:</strong> <span class="text-dark">${r.reason}</span>`;
+                        rejectedList.appendChild(li);
+                    });
+                    rejectedBox.style.display = "block";
+                } else {
+                    rejectedBox.style.display = "none";
+                    rejectedList.innerHTML = "";
+                }
+
+                // Si se procesaron registros válidos con éxito, limpiar el textarea y avisar
+                if (processedCount > 0) {
+                    document.getElementById("bulk-codes").value = "";
+                    
+                    Swal.fire({
+                        title: "¡Lote Procesado!",
+                        text: `Exitosos: ${processedCount} historias. Fallidos: ${rejectedCount}.`,
+                        icon: rejectedCount > 0 ? "warning" : "success",
+                        confirmButtonText: "Entendido"
+                    }).then(() => {
+                        location.reload();
+                    });
+                } else if (rejectedCount > 0) {
+                    Swal.fire("Lote Fallido", `Todos los códigos ingresados (${rejectedCount}) fueron rechazados. Revise la cola de rechazados.`, "error");
+                }
+            } else {
+                Swal.fire("Error", data.message || "No se pudo procesar el lote.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de red al procesar el lote masivo.", "error");
+        });
+    }
+
+    // Limpiar cola roja
+    function clearRejectedList() {
+        document.getElementById("bulk-rejected-box").style.display = "none";
+        document.getElementById("bulk-rejected-list").innerHTML = "";
+    }
+</script>
+{% endblock %}

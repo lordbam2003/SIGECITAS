@@ -1842,3 +1842,231 @@ def update_professional(
     except Exception as e:
         db.rollback()
         return {"status": "error", "detail": f"Error: {e}"}
+
+@router.get("/admin/citas", response_class=HTMLResponse)
+def get_admin_citas_view(
+    request: Request,
+    search: str = None,
+    fecha: str = None,
+    service_id: str = None,
+    estado: str = None,
+    history_status: str = "TODOS",
+    db: Session = Depends(get_db)
+):
+    """Muestra la bandeja de citas programadas con filtros avanzados y KPIs."""
+    if not request.session.get("user_id"):
+        return RedirectResponse(url="/web/login", status_code=303)
+        
+    # Convertir service_id a int de forma segura
+    service_id_int = None
+    if service_id and service_id.strip():
+        try:
+            service_id_int = int(service_id)
+        except ValueError:
+            pass
+            
+    # Obtener todas las especialidades activas para el filtro
+    services = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+    # Obtener financiadores para los modales
+    financiadores = db.query(Financiador).all()
+    
+    # Construir consulta base
+    from app.models.tracking import CitaCambioEstado
+    query = db.query(Appointment).options(
+        joinedload(Appointment.paciente),
+        joinedload(Appointment.programacion).joinedload(ProgramacionTurno.servicio),
+        joinedload(Appointment.programacion).joinedload(ProgramacionTurno.profesional),
+        joinedload(Appointment.financiador),
+        joinedload(Appointment.referencia)
+    )
+    
+    # Determinar la fecha (por defecto hoy)
+    if not fecha:
+        fecha_date = date.today()
+        fecha_str = fecha_date.strftime("%Y-%m-%d")
+    else:
+        try:
+            fecha_date = datetime.strptime(fecha, "%Y-%m-%d").date()
+            fecha_str = fecha
+        except ValueError:
+            fecha_date = date.today()
+            fecha_str = fecha_date.strftime("%Y-%m-%d")
+            
+    query = query.join(ProgramacionTurno).filter(ProgramacionTurno.fecha == fecha_date)
+    
+    if service_id_int:
+        query = query.filter(ProgramacionTurno.id_servicio == service_id_int)
+    if estado:
+        query = query.filter(Appointment.estado == estado)
+        
+    appointments = query.order_by(Appointment.fecha_hora).all()
+    
+    # Obtener movimientos de historia física activos (fecha_retorno es nulo)
+    active_movements = db.query(MovimientoHistoria).filter(
+        MovimientoHistoria.fecha_retorno.is_(None)
+    ).all()
+    active_movements_map = {m.id_paciente: m for m in active_movements}
+    
+    # Obtener cola de impresión para ver el estado del FUA
+    cola_imp = db.query(ColaImpresion).all()
+    cola_imp_map = {c.id_cita: c for c in cola_imp}
+    
+    # Enriquecer citas y calcular métricas del día (KPIs)
+    enriched_appointments = []
+    
+    # Contadores para KPIs
+    total_citas = 0
+    pendientes_entrega = 0
+    entregadas = 0
+    
+    for appt in appointments:
+        # Calcular edad
+        from app.services.rules_engine import calculate_age_at_date
+        age = calculate_age_at_date(appt.paciente.fecha_nacimiento, fecha_date)
+        
+        move = active_movements_map.get(appt.id_paciente)
+        if move:
+            hcl_status_text = f"En {move.destino} ({move.detalle_destino or ''})"
+            hcl_status_key = "CONSULTORIO"
+            hcl_movement_id = move.id
+        else:
+            hcl_status_text = "En Archivo"
+            hcl_status_key = "ARCHIVO"
+            hcl_movement_id = None
+            
+        # Verificar estado del FUA
+        c_imp = cola_imp_map.get(appt.id)
+        fua_printed = False
+        fua_print_date = None
+        if c_imp and c_imp.estado_impresion_PN == 'Y':
+            fua_printed = True
+            fua_print_date = c_imp.fecha_impresion.strftime("%Y-%m-%d %H:%M") if c_imp.fecha_impresion else ""
+            
+        # Métricas (sólo para citas activas: RESERVADA o ATENDIDA)
+        if appt.estado in ["RESERVADA", "ATENDIDA"]:
+            total_citas += 1
+            if hcl_status_key == "ARCHIVO":
+                pendientes_entrega += 1
+            else:
+                entregadas += 1
+                
+        # Filtros en memoria
+        if history_status and history_status != "TODOS" and hcl_status_key != history_status:
+            continue
+            
+        if search:
+            search_clean = search.strip().lower()
+            px = appt.paciente
+            fullname = px.full_name.lower()
+            dni = px.numero_documento.lower()
+            hcl = px.nro_historia_clinica.lower()
+            if search_clean not in fullname and search_clean not in dni and search_clean not in hcl:
+                continue
+                
+        # Cambios de estado (logs)
+        logs = db.query(CitaCambioEstado).filter_by(id_cita=appt.id).order_by(CitaCambioEstado.fecha_cambio.desc()).all()
+        logs_list = [
+            {
+                "fecha": l.fecha_cambio.strftime("%Y-%m-%d %H:%M"),
+                "anterior": l.estado_anterior,
+                "nuevo": l.estado_nuevo,
+                "usuario": l.usuario.username if l.usuario else "N/A",
+                "motivo": l.motivo
+            }
+            for l in logs
+        ]
+        
+        # Historial de movimientos de HCL específicos del paciente de esta cita
+        hcl_moves = db.query(MovimientoHistoria).filter(
+            MovimientoHistoria.id_paciente == appt.id_paciente
+        ).order_by(MovimientoHistoria.fecha_salida.desc()).all()
+        hcl_moves_list = [
+            {
+                "id": hm.id,
+                "destino": hm.destino,
+                "detalle": hm.detalle_destino,
+                "salida": hm.fecha_salida.strftime("%Y-%m-%d %H:%M"),
+                "retorno": hm.fecha_retorno.strftime("%Y-%m-%d %H:%M") if hm.fecha_retorno else None,
+                "receptor": hm.responsable_recepcion,
+                "entregado_por": hm.entregador.username if hm.entregador else "N/A",
+                "retornado_por": hm.recibidor_retorno.username if hm.recibidor_retorno else None
+            }
+            for hm in hcl_moves
+        ]
+        
+        enriched_appointments.append({
+            "id": appt.id,
+            "patient_id": appt.id_paciente,
+            "patient_name": appt.paciente.full_name,
+            "dni": appt.paciente.numero_documento,
+            "hcl": appt.paciente.nro_historia_clinica,
+            "gender": appt.paciente.sexo,
+            "age": age,
+            "fecha_hora": appt.fecha_hora.strftime("%Y-%m-%d %H:%M"),
+            "numero_cupo": appt.numero_cupo,
+            "financiador_id": appt.id_financiador,
+            "financiador_name": appt.financiador.descripcion if appt.financiador else "Particular",
+            "comprobante": appt.numero_comprobante or "",
+            "referencia": appt.referencia.numero_referencia if appt.referencia else "",
+            "ipress_origen": appt.referencia.codigo_ipress_origen if appt.referencia else "",
+            "service_id": appt.programacion.id_servicio,
+            "service_name": appt.programacion.servicio.nombre,
+            "professional_name": appt.programacion.profesional.full_name if appt.programacion.profesional else "N/A",
+            "estado": appt.estado,
+            "hcl_status_text": hcl_status_text,
+            "hcl_status_key": hcl_status_key,
+            "hcl_movement_id": hcl_movement_id,
+            "fua_printed": fua_printed,
+            "fua_print_date": fua_print_date,
+            "logs": logs_list,
+            "hcl_moves": hcl_moves_list
+        })
+        
+    return templates.TemplateResponse(
+        "admin_citas.html",
+        {
+            "request": request,
+            "active_menu": "citas",
+            "appointments": enriched_appointments,
+            "services": services,
+            "financiadores": financiadores,
+            "kpis": {
+                "total": total_citas,
+                "pendientes": pendientes_entrega,
+                "entregadas": entregadas
+            },
+            "filters": {
+                "search": search or "",
+                "fecha": fecha_str,
+                "service_id": service_id or "",
+                "estado": estado or "",
+                "history_status": history_status
+            }
+        }
+    )
+
+@router.get("/admin/citas/paciente/{patient_id}/historial")
+def get_patient_citas_history(
+    patient_id: int,
+    db: Session = Depends(get_db)
+):
+    """Retorna el historial completo de citas pasadas y futuras de un paciente."""
+    citas = db.query(Appointment).filter(
+        Appointment.id_paciente == patient_id
+    ).options(
+        joinedload(Appointment.programacion).joinedload(ProgramacionTurno.servicio),
+        joinedload(Appointment.programacion).joinedload(ProgramacionTurno.profesional),
+        joinedload(Appointment.financiador)
+    ).order_by(Appointment.fecha_hora.desc()).all()
+    
+    return [
+        {
+            "id": c.id,
+            "fecha_hora": c.fecha_hora.strftime("%Y-%m-%d %H:%M"),
+            "servicio": c.programacion.servicio.nombre,
+            "medico": c.programacion.profesional.full_name if c.programacion.profesional else "N/A",
+            "financiador": c.financiador.descripcion if c.financiador else "Particular",
+            "estado": c.estado
+        }
+        for c in citas
+    ]

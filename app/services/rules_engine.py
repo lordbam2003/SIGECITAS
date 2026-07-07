@@ -145,7 +145,7 @@ class RulesEngine:
                     Appointment.id_paciente == patient.id,
                     Appointment.estado == "ATENDIDA",
                     ProgramacionTurno.id_servicio == service.id
-                ).exists()
+                ).first() is not None
 
                 es_primera = not atendido_previo
                 if es_primera:

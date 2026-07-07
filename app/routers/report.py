@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, Request
 from sqlalchemy.orm import Session
+from datetime import datetime
 from app.database import get_db
 from app.models.appointment import Appointment, ProgramacionTurno
 from app.services.pdf_service import PdfService
@@ -64,6 +65,7 @@ def download_his_report(
 @router.get("/fua/{appointment_id}/download")
 def download_fua_report(
     appointment_id: int,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """
@@ -93,6 +95,27 @@ def download_fua_report(
     # Generar bytes del PDF
     pdf_bytes = PdfService.generate_fua_pdf(fua_data)
     filename = f"fua_cita_{patient.numero_documento}_{appt.fecha_hora.strftime('%Y%m%d')}.pdf"
+    
+    # Actualizar cola de impresión si existe, o crearla
+    from app.models.tracking import ColaImpresion, CitaCambioEstado
+    print_job = db.query(ColaImpresion).filter_by(id_cita=appointment_id).first()
+    if not print_job:
+        print_job = ColaImpresion(id_cita=appointment_id)
+    print_job.estado_impresion_PN = 'Y'
+    print_job.fecha_impresion = datetime.now()
+    db.add(print_job)
+    
+    # Registrar log en auditoría de cambios de estado
+    operator_id = request.session.get("user_id", 1) if request else 1
+    log = CitaCambioEstado(
+        id_cita=appointment_id,
+        estado_anterior=appt.estado,
+        estado_nuevo=appt.estado,
+        cambiado_por=operator_id,
+        motivo="FUA impreso/descargado por el usuario"
+    )
+    db.add(log)
+    db.commit()
     
     return Response(
         content=pdf_bytes,
