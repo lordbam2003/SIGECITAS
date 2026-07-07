@@ -164,7 +164,7 @@
                                             <i class="fa-solid fa-share-from-square"></i> Entregar
                                         </button>
                                         {% endif %}
-                                    {% else %}
+                                    {% elif item.hcl_status_key == 'CONSULTORIO' %}
                                         <span class="badge bg-warning bg-opacity-10 text-warning p-2 mb-1" style="font-size: 0.8rem; font-weight: 500;" title="{{ item.hcl_status_text }}">
                                             <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ item.hcl_status_text|truncate(15, True, '...') }}
                                         </span>
@@ -173,6 +173,14 @@
                                             <i class="fa-solid fa-box-arrow-in-down"></i> Retornar
                                         </button>
                                         {% endif %}
+                                    {% elif item.hcl_status_key == 'DEVUELTO' %}
+                                        <span class="badge bg-success bg-opacity-10 text-success p-2 mb-1" style="font-size: 0.8rem; font-weight: 500;" title="Ciclo completo para esta cita">
+                                            <i class="fa-solid fa-square-check me-1"></i> En Archivo (Completo)
+                                        </span>
+                                    {% elif item.hcl_status_key == 'CONSULTORIO_OTRO' %}
+                                        <span class="badge bg-warning bg-opacity-10 text-warning p-2 mb-1" style="font-size: 0.8rem; font-weight: 500;" title="Expediente fuera por otra cita de este paciente">
+                                            <i class="fa-solid fa-circle-info me-1"></i> En Consultorio (Otra Cita)
+                                        </span>
                                     {% endif %}
                                 </td>
                                 <td>

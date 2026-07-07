@@ -1907,6 +1907,13 @@ def get_admin_citas_view(
     ).all()
     active_movements_map = {m.id_paciente: m for m in active_movements}
     
+    # Obtener todos los movimientos asociados a las citas cargadas
+    appt_ids = [appt.id for appt in appointments]
+    appt_movements = db.query(MovimientoHistoria).filter(
+        MovimientoHistoria.id_cita.in_(appt_ids)
+    ).all() if appt_ids else []
+    appt_movements_map = {m.id_cita: m for m in appt_movements}
+    
     # Obtener cola de impresión para ver el estado del FUA
     cola_imp = db.query(ColaImpresion).all()
     cola_imp_map = {c.id_cita: c for c in cola_imp}
@@ -1924,15 +1931,28 @@ def get_admin_citas_view(
         from app.services.rules_engine import calculate_age_at_date
         age = calculate_age_at_date(appt.paciente.fecha_nacimiento, fecha_date)
         
-        move = active_movements_map.get(appt.id_paciente)
-        if move:
-            hcl_status_text = f"En {move.destino} ({move.detalle_destino or ''})"
-            hcl_status_key = "CONSULTORIO"
-            hcl_movement_id = move.id
+        # Determinar estado de la historia clínica física
+        m_appt = appt_movements_map.get(appt.id)
+        if m_appt:
+            if m_appt.fecha_retorno is None:
+                hcl_status_text = f"En {m_appt.destino} ({m_appt.detalle_destino or ''})"
+                hcl_status_key = "CONSULTORIO"
+                hcl_movement_id = m_appt.id
+            else:
+                hcl_status_text = "En Archivo (Ciclo Completo)"
+                hcl_status_key = "DEVUELTO"
+                hcl_movement_id = None
         else:
-            hcl_status_text = "En Archivo"
-            hcl_status_key = "ARCHIVO"
-            hcl_movement_id = None
+            # Si no hay movimiento para esta cita, verificar si está fuera por otra cita del mismo paciente
+            move = active_movements_map.get(appt.id_paciente)
+            if move:
+                hcl_status_text = f"En {move.destino} (Otra Cita)"
+                hcl_status_key = "CONSULTORIO_OTRO"
+                hcl_movement_id = None
+            else:
+                hcl_status_text = "En Archivo"
+                hcl_status_key = "ARCHIVO"
+                hcl_movement_id = None
             
         # Verificar estado del FUA
         c_imp = cola_imp_map.get(appt.id)
