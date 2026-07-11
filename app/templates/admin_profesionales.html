@@ -90,7 +90,7 @@
                                 </td>
                                 <td class="text-end">
                                     <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Profesional" 
-                                            onclick="openEditModal({{ p.id }}, '{{ p.nombres|escape }}', '{{ p.apellido_paterno|escape }}', '{{ p.apellido_materno|escape }}', {{ p.id_tipo_documento }}, '{{ p.numero_documento }}', '{{ p.id_profesion }}', '{{ p.numero_colegiatura or '' }}', {{ p.activo|lower }}, '{{ p.servicios|map(attribute='id')|list|join(',') }}')">
+                                            onclick="openEditModal({{ p.id }}, '{{ p.nombres|escape }}', '{{ p.apellido_paterno|escape }}', '{{ p.apellido_materno|escape }}', {{ p.id_tipo_documento }}, '{{ p.numero_documento }}', '{{ p.id_profesion }}', '{{ p.numero_colegiatura or '' }}', {{ p.activo|lower }})">
                                         <i class="fa-solid fa-user-pen" style="font-size: 1.1rem;"></i>
                                     </button>
                                 </td>
@@ -176,25 +176,6 @@
                             </div>
                         </div>
 
-                        <!-- Asignación de Especialidades -->
-                        <div class="col-12">
-                            <hr class="my-3 text-muted">
-                            <label class="form-label font-weight-bold text-dark d-block mb-2">Asignación de Especialidades Operativas</label>
-                            <p class="text-muted small mb-3">Marque las especialidades y servicios autorizados donde este profesional podrá registrar turnos y recibir citas programadas.</p>
-                            <div class="row g-2" style="max-height: 180px; overflow-y: auto; padding: 10px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #f8fafc;">
-                                {% for s in servicios %}
-                                <div class="col-12 col-md-6 col-lg-4">
-                                    <div class="form-check">
-                                        <input class="form-check-input service-checkbox" type="checkbox" value="{{ s.id }}" id="srv_check_{{ s.id }}">
-                                        <label class="form-check-label text-dark small ms-1" for="srv_check_{{ s.id }}">
-                                            {{ s.nombre }}
-                                        </label>
-                                    </div>
-                                </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-
                     </div>
                 </div>
                 <div class="modal-footer border-top-0 p-4">
@@ -236,14 +217,11 @@
         document.getElementById('professionalModalLabel').innerText = 'Registrar Nuevo Profesional';
         document.getElementById('activo').checked = true;
         
-        // Desmarcar todos los checkboxes de especialidades
-        document.querySelectorAll('.service-checkbox').forEach(cb => cb.checked = false);
-        
         professionalModal.show();
     }
 
     // Abrir modal de edición con datos cargados
-    function openEditModal(id, nombres, paterno, materno, tipoDoc, numDoc, profesion, colegiatura, activo, serviceIdsStr) {
+    function openEditModal(id, nombres, paterno, materno, tipoDoc, numDoc, profesion, colegiatura, activo) {
         document.getElementById('professionalForm').reset();
         document.getElementById('profId').value = id;
         document.getElementById('professionalModalLabel').innerText = 'Editar Datos de Profesional';
@@ -257,12 +235,6 @@
         document.getElementById('numero_colegiatura').value = colegiatura;
         document.getElementById('activo').checked = activo;
         
-        // Cargar especialidades marcadas
-        const assignedIds = serviceIdsStr ? serviceIdsStr.split(',').map(x => x.trim()) : [];
-        document.querySelectorAll('.service-checkbox').forEach(cb => {
-            cb.checked = assignedIds.includes(cb.value);
-        });
-        
         professionalModal.show();
     }
 
@@ -274,9 +246,6 @@
         const isEdit = id !== '';
         const url = isEdit ? `/web/admin/profesionales/${id}/update` : '/web/admin/profesionales/create';
         
-        // Obtener checkboxes marcados
-        const selectedServices = Array.from(document.querySelectorAll('.service-checkbox:checked')).map(cb => cb.value);
-        
         const formData = new FormData();
         formData.append('nombres', document.getElementById('nombres').value);
         formData.append('apellido_paterno', document.getElementById('apellido_paterno').value);
@@ -286,7 +255,6 @@
         formData.append('id_profesion', document.getElementById('id_profesion').value);
         formData.append('numero_colegiatura', document.getElementById('numero_colegiatura').value);
         formData.append('active', document.getElementById('activo').checked ? 'true' : 'false');
-        formData.append('service_ids', selectedServices.join(','));
 
         try {
             const response = await fetch(url, {

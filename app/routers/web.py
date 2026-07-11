@@ -1687,7 +1687,6 @@ def create_professional(
     numero_documento: str = Form(...),
     id_profesion: str = Form(...),
     numero_colegiatura: str = Form(None),
-    service_ids: str = Form(""),
     db: Session = Depends(get_db)
 ):
     """Crea un nuevo profesional en el sistema."""
@@ -1715,29 +1714,6 @@ def create_professional(
         activo=True
     )
     db.add(prof)
-    db.flush() # Obtener prof.id antes de commit
-    
-    # Asignar servicios
-    operator_id = request.session.get("user_id")
-    if service_ids.strip():
-        try:
-            ids = [int(x.strip()) for x in service_ids.split(",") if x.strip()]
-            for s_id in ids:
-                srv = db.query(Service).filter_by(id=s_id).first()
-                if srv:
-                    prof.servicios.append(srv)
-                    # Auditoría
-                    log = ProfessionalAssignmentLog(
-                        id_profesional=prof.id,
-                        id_servicio=srv.id,
-                        accion="ASIGNAR",
-                        registrado_por=operator_id,
-                        observaciones="Asignación inicial al crear profesional"
-                    )
-                    db.add(log)
-        except Exception as e:
-            db.rollback()
-            return {"status": "error", "detail": f"Error asignando especialidades: {e}"}
             
     try:
         db.commit()
@@ -1759,7 +1735,6 @@ def update_professional(
     id_profesion: str = Form(...),
     numero_colegiatura: str = Form(None),
     active: str = Form("true"),
-    service_ids: str = Form(""),
     db: Session = Depends(get_db)
 ):
     """Actualiza los datos de un profesional existente."""
@@ -1792,50 +1767,7 @@ def update_professional(
     prof.id_profesion = id_profesion
     prof.numero_colegiatura = numero_colegiatura.strip().upper() if numero_colegiatura else None
     prof.activo = True if active == "true" or active == "on" else False
-    
-    # Sincronización diferencial de servicios
-    operator_id = request.session.get("user_id")
-    try:
-        new_ids = set()
-        if service_ids.strip():
-            new_ids = {int(x.strip()) for x in service_ids.split(",") if x.strip()}
             
-        current_ids = {s.id for s in prof.servicios}
-        
-        # Especialidades a remover (están en current pero no en new)
-        to_remove = current_ids - new_ids
-        for r_id in to_remove:
-            srv = db.query(Service).filter_by(id=r_id).first()
-            if srv:
-                prof.servicios.remove(srv)
-                log = ProfessionalAssignmentLog(
-                    id_profesional=prof.id,
-                    id_servicio=srv.id,
-                    accion="DESASIGNAR",
-                    registrado_por=operator_id,
-                    observaciones="Remoción desde interfaz de edición"
-                )
-                db.add(log)
-                
-        # Especialidades a agregar (están en new pero no en current)
-        to_add = new_ids - current_ids
-        for a_id in to_add:
-            srv = db.query(Service).filter_by(id=a_id).first()
-            if srv:
-                prof.servicios.append(srv)
-                log = ProfessionalAssignmentLog(
-                    id_profesional=prof.id,
-                    id_servicio=srv.id,
-                    accion="ASIGNAR",
-                    registrado_por=operator_id,
-                    observaciones="Asignación desde interfaz de edición"
-                )
-                db.add(log)
-                
-    except Exception as e:
-        db.rollback()
-        return {"status": "error", "detail": f"Error actualizando especialidades: {e}"}
-        
     try:
         db.commit()
         return {"status": "success", "message": f"Profesional {prof.full_name} actualizado con éxito."}
