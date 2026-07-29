@@ -15,22 +15,24 @@ class SmsService:
 
         try:
             db = SessionLocal()
-            cfg_send = db.query(SystemConfig).filter_by(clave="SEND_SMS").first()
-            if cfg_send:
-                send_sms = cfg_send.valor.strip().lower() in ("true", "1", "yes")
-            
-            cfg_user = db.query(SystemConfig).filter_by(clave="SMS_USER").first()
-            if cfg_user:
-                sms_user = cfg_user.valor.strip()
+            try:
+                cfg_send = db.query(SystemConfig).filter_by(clave="SEND_SMS").first()
+                if cfg_send:
+                    send_sms = cfg_send.valor.strip().lower() in ("true", "1", "yes")
                 
-            cfg_pass = db.query(SystemConfig).filter_by(clave="SMS_PASS").first()
-            if cfg_pass:
-                sms_pass = cfg_pass.valor.strip()
-                
-            cfg_url = db.query(SystemConfig).filter_by(clave="SMS_GATEWAY_URL").first()
-            if cfg_url:
-                url = cfg_url.valor.strip()
-            db.close()
+                cfg_user = db.query(SystemConfig).filter_by(clave="SMS_USER").first()
+                if cfg_user:
+                    sms_user = cfg_user.valor.strip()
+                    
+                cfg_pass = db.query(SystemConfig).filter_by(clave="SMS_PASS").first()
+                if cfg_pass:
+                    sms_pass = cfg_pass.valor.strip()
+                    
+                cfg_url = db.query(SystemConfig).filter_by(clave="SMS_GATEWAY_URL").first()
+                if cfg_url:
+                    url = cfg_url.valor.strip()
+            finally:
+                db.close()
         except Exception as e:
             print(f"SMS: Error al resolver configuraciones dinámicas desde BD: {e}")
 

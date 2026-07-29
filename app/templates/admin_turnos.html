@@ -21,7 +21,7 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label font-weight-bold text-secondary">Especialidad</label>
-                        <select name="service_id" class="form-select">
+                        <select id="admin-turnos-service-filter" name="service_id" class="form-select">
                             <option value="">Todas (Habilitadas)</option>
                             {% for s in active_services %}
                                 <option value="{{ s.id }}" {% if service_id == s.id|string %}selected{% endif %}>{{ s.nombre }}</option>
@@ -252,6 +252,10 @@
             showPageRows("turno-row", currentPageTurnos);
         });
         showPageRows("turno-row", currentPageTurnos);
+
+        // Autocompletes de servicios
+        initAutocomplete("admin-turnos-service-filter", "Buscar especialidad...");
+        initAutocomplete("modal-service-id", "Buscar especialidad...");
     });
 
     // Paginación Genérica

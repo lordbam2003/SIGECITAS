@@ -92,11 +92,23 @@ class SisValidationService:
                     except Exception:
                         pass
 
+                sexo_str = detail.get("sexo") or detail.get("genero") or detail.get("sex")
+                sexo = "F"
+                if sexo_str:
+                    sexo_str = str(sexo_str).strip().upper()
+                    if sexo_str in ("M", "F"):
+                        sexo = sexo_str
+                    elif sexo_str.startswith("M") or "MAS" in sexo_str:
+                        sexo = "M"
+                    elif sexo_str.startswith("F") or "FEM" in sexo_str:
+                        sexo = "F"
+
                 return {
                     "valid": True,
                     "full_name": full_name,
                     "document": doc_clean,
                     "fec_nac": fec_nac,
+                    "sex": sexo,
                     "renaes": renaes,
                     "reason": "SIS ACTIVO y adscrito al establecimiento local."
                 }

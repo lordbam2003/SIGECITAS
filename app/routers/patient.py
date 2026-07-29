@@ -99,7 +99,7 @@ async def search_patients(q: str = Query(..., min_length=3), db: Session = Depen
                     apellido_paterno=ap_p,
                     apellido_materno=ap_m,
                     fecha_nacimiento=fec_nac,
-                    sexo="F", 
+                    sexo=sis_result.get("sex", "F"), 
                     id_financiador=2, # S.I.S (Nuevo código)
                     numero_seguro=seg_val,
                     id_ipress=sis_result.get("renaes")
@@ -474,3 +474,20 @@ async def validate_patient_sis(patient_id: int, db: Session = Depends(get_db)):
         "renaes": res.get("renaes"),
         "full_name": res.get("full_name")
     }
+
+@router.get("/{patient_id}/active-agreements")
+def get_patient_active_agreements(
+    patient_id: int,
+    db: Session = Depends(get_db)
+):
+    """Retorna la lista de IDs de financiadores de tipo CONVENIO con autorizaciones activas para este paciente."""
+    from app.models.appointment import AutorizacionConvenio
+    
+    active_convs = db.query(AutorizacionConvenio).filter(
+        AutorizacionConvenio.id_paciente == patient_id,
+        AutorizacionConvenio.estado == "ACTIVO"
+    ).all()
+    
+    financiador_ids = list(set([c.id_financiador for c in active_convs]))
+    return {"financiadores": financiador_ids}
+

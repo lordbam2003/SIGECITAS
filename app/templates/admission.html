@@ -127,7 +127,7 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Especialidad de Destino</label>
-                                <select name="id_servicio_destino" class="form-select" required>
+                                <select id="admission-service-destino" name="id_servicio_destino" class="form-select" required>
                                     <option value="">Seleccione...</option>
                                     {% for s in servicios %}
                                         <option value="{{ s.id }}">{{ s.nombre }}</option>
@@ -181,7 +181,7 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Especialidad Coberturada</label>
-                                <select name="id_servicio" class="form-select" required>
+                                <select id="admission-service" name="id_servicio" class="form-select" required>
                                     <option value="">Seleccione...</option>
                                     {% for s in servicios %}
                                         <option value="{{ s.id }}">{{ s.nombre }}</option>
@@ -418,6 +418,9 @@
     document.addEventListener("DOMContentLoaded", () => {
         patModal = new bootstrap.Modal(document.getElementById('patientModal'));
         convModal = new bootstrap.Modal(document.getElementById('convenioEditModal'));
+
+        initAutocomplete("admission-service-destino", "Buscar especialidad...");
+        initAutocomplete("admission-service", "Buscar especialidad...");
 
         const patTipoDoc = document.getElementById("pat-tipo-doc");
         const patDocumento = document.getElementById("pat-documento");

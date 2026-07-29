@@ -16,6 +16,7 @@ class Service(Base):
     edad_minima = Column(Integer, nullable=True) # En años (ej. 11 años para ginecología)
     edad_maxima = Column(Integer, nullable=True) # En años (ej. 10 años para pediatría)
     activo = Column(Boolean, default=True, nullable=False)
+    exonerable = Column(String(10), default="NO", nullable=False)
 
     profesionales = relationship("Professional", secondary="profesional_servicios", back_populates="servicios")
     turnos = relationship("ProgramacionTurno", back_populates="servicio")

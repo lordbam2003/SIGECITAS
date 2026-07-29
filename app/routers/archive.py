@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Form, Query
+from fastapi import APIRouter, Depends, HTTPException, Form, Query, Request
 from sqlalchemy.orm import Session
 from datetime import datetime
 from app.database import get_db
@@ -41,6 +41,7 @@ def get_movements(
 
 @router.post("/checkout")
 def checkout_medical_history(
+    request: Request,
     patient_id: int = Form(...),
     destino: str = Form(...), # SERVICIO, HOSPITALIZACION, CALIDAD, ARCHIVO, OTRO
     detalle_destino: str = Form(None),
@@ -52,6 +53,8 @@ def checkout_medical_history(
     db: Session = Depends(get_db)
 ):
     """Registra la salida física de una Historia Clínica desde el Archivo."""
+    if "gestionar_archivo_prestamos" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Permisos insuficientes.")
     # Validar fecha_atencion si el destino es SERVICIO
     if destino.upper() == "SERVICIO" and fecha_atencion and fecha_atencion.strip():
         try:
@@ -93,11 +96,14 @@ def checkout_medical_history(
 @router.post("/checkin/{movement_id}")
 def checkin_medical_history(
     movement_id: int,
+    request: Request,
     operator_id: int = Form(...), # Personal de Archivo que recibe
     observaciones: str = Form(None),
     db: Session = Depends(get_db)
 ):
     """Registra el retorno físico de una Historia Clínica al Archivo."""
+    if "gestionar_archivo_prestamos" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Permisos insuficientes.")
     movement = db.query(MovimientoHistoria).filter_by(id=movement_id).first()
     if not movement:
         raise HTTPException(status_code=404, detail="Movimiento de historia clínica no encontrado.")
@@ -119,6 +125,7 @@ def checkin_medical_history(
 
 @router.post("/checkout/bulk-scan")
 def bulk_scan_history_movement(
+    request: Request,
     codes: str = Form(...),          # Códigos separados por saltos de línea
     action: str = Form(...),         # ENTREGAR o RETORNAR
     destino: str = Form("SERVICIO"), # SERVICIO, HOSPITALIZACION, etc.
@@ -132,6 +139,8 @@ def bulk_scan_history_movement(
     Valida contra la programación del día y realiza el checkout o checkin.
     Retorna listas de procesados y rechazados.
     """
+    if "gestionar_archivo_prestamos" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Permisos insuficientes.")
     from app.models.appointment import Appointment, ProgramacionTurno, Service
     from datetime import datetime
     
@@ -252,4 +261,49 @@ def bulk_scan_history_movement(
         "status": "success",
         "processed": processed_list,
         "rejected": rejected_list
+    }
+
+@router.get("/patient/{patient_id}/history-tracking")
+def get_patient_history_tracking(patient_id: int, db: Session = Depends(get_db)):
+    """Retorna la ubicación actual y todo el historial de movimientos de la historia clínica física de un paciente."""
+    # 1. Verificar si hay un movimiento activo (fecha_retorno es nulo)
+    active = db.query(MovimientoHistoria).filter(
+        MovimientoHistoria.id_paciente == patient_id,
+        MovimientoHistoria.fecha_retorno.is_(None)
+    ).first()
+    
+    current_location = {
+        "is_out": active is not None,
+        "destino": active.destino if active else "ARCHIVO CLÍNICO",
+        "detalle_destino": active.detalle_destino if active else None,
+        "responsable_recepcion": active.responsable_recepcion if active else None,
+        "fecha_salida": active.fecha_salida.strftime("%Y-%m-%d %H:%M") if active else None,
+        "entregado_por": active.entregador.username if (active and active.entregador) else None,
+        "observaciones": active.observaciones if active else None
+    }
+    
+    # 2. Cargar historial completo de movimientos
+    movements = db.query(MovimientoHistoria).filter(
+        MovimientoHistoria.id_paciente == patient_id
+    ).order_by(MovimientoHistoria.fecha_salida.desc()).all()
+    
+    history = [
+        {
+            "id": m.id,
+            "origen": m.origen,
+            "destino": m.destino,
+            "detalle_destino": m.detalle_destino,
+            "responsable_recepcion": m.responsable_recepcion,
+            "entregado_por": m.entregador.username if m.entregador else "N/A",
+            "fecha_salida": m.fecha_salida.strftime("%Y-%m-%d %H:%M"),
+            "fecha_retorno": m.fecha_retorno.strftime("%Y-%m-%d %H:%M") if m.fecha_retorno else None,
+            "recibido_retorno_por": m.recibidor_retorno.username if m.recibidor_retorno else None,
+            "observaciones": m.observaciones
+        }
+        for m in movements
+    ]
+    
+    return {
+        "current_location": current_location,
+        "history": history
     }

@@ -116,11 +116,19 @@ def seed_all():
         # 5. Roles y Usuarios (RBAC)
         print("Registrando Roles y Permisos...")
         roles_data = [
-            ("ADMIN", "Administrador del Sistema", "gestionar_usuarios,gestionar_convenios,gestionar_archivo,aprobar_primera_atencion,registrar_citas_adicionales,gestionar_historias,gestionar_programacion_medica,entregar_citas_exoneradas"),
-            ("ADMISION", "Personal de Admisión de Citas", "aprobar_primera_atencion,gestionar_historias"),
-            ("SEGUROS", "Oficina de Seguros y Convenios", "gestionar_convenios"),
-            ("ARCHIVO", "Personal del Área de Archivo Clínico", "gestionar_archivo,gestionar_historias"),
-            ("MEDICO", "Profesionales Médicos", "ver_agenda")
+            ("ADMIN", "Administrador del Sistema", "ver_citas,imprimir_fua,registrar_citas,aprobar_referencias,gestionar_archivo_prestamos,gestionar_agenda_turnos,gestionar_personal_servicios,gestionar_usuarios_sistema,gestionar_configuracion,registrar_citas_adicionales"),
+            ("REFERENCIAS", "Encargado de Referencias", "ver_citas,registrar_citas,aprobar_referencias"),
+            ("ADMISION", "Personal de Admisión de Citas", "ver_citas,imprimir_fua,registrar_citas"),
+            ("SEGUROS", "Oficina de Seguros y Convenios", "registrar_citas"),
+            ("ARCHIVO", "Personal del Área de Archivo Clínico", "ver_citas,gestionar_archivo_prestamos"),
+            ("PLANIFICADOR", "Coordinador de Agendas y Turnos", "ver_citas,gestionar_agenda_turnos"),
+            ("RRHH", "Administrador de Personal y Servicios", "gestionar_personal_servicios"),
+            ("MEDICO", "Profesionales Médicos", "ver_agenda"),
+            # Roles modulares desacoplados
+            ("TECNOLOGO_RX", "Tecnólogo de Rayos X", "registrar_solicitud_rx,tomar_placa_rx"),
+            ("RADIOLOGO", "Médico Radiólogo", "registrar_solicitud_rx,ver_resultados_rx,subir_informe_rx"),
+            ("OBSTETRA", "Personal de Obstetricia (Partos/RN)", "registrar_nacimiento_rn,generar_certificado_cnv"),
+            ("CIRUJANO", "Personal Médico Quirúrgico", "programar_sala_operaciones,registrar_fua_quirurgico")
         ]
         
         roles_dict = {}
@@ -151,7 +159,14 @@ def seed_all():
         users_demo = [
             ("admision_user", "admision123", "ADMISION", "admision@hospitalquillabamba.gob.pe"),
             ("seguros_user", "seguros123", "SEGUROS", "seguros@hospitalquillabamba.gob.pe"),
-            ("archivo_user", "archivo123", "ARCHIVO", "archivo@hospitalquillabamba.gob.pe")
+            ("archivo_user", "archivo123", "ARCHIVO", "archivo@hospitalquillabamba.gob.pe"),
+            ("referencias_user", "referencias123", "REFERENCIAS", "referencias@hospitalquillabamba.gob.pe"),
+            ("planificador_user", "planificador123", "PLANIFICADOR", "planificador@hospitalquillabamba.gob.pe"),
+            ("rrhh_user", "rrhh123", "RRHH", "rrhh@hospitalquillabamba.gob.pe"),
+            ("tecnologo_user", "tecnologo123", "TECNOLOGO_RX", "tecnologorx@hospitalquillabamba.gob.pe"),
+            ("radiologo_user", "radiologo123", "RADIOLOGO", "radiologo@hospitalquillabamba.gob.pe"),
+            ("obstetra_user", "obstetra123", "OBSTETRA", "obstetra@hospitalquillabamba.gob.pe"),
+            ("cirujano_user", "cirujano123", "CIRUJANO", "cirujano@hospitalquillabamba.gob.pe")
         ]
         
         for username, password, rolename, email in users_demo:
@@ -213,12 +228,12 @@ def seed_all():
         db.close()
 
 def seed_professional_service_mapping(db):
-    import csv
-    import unicodedata
+    from app.services.etl_service import EtlService
+    from app.models.professional import ProfessionalService
     from datetime import date, time, timedelta
 
-    print("\n[Mapeo] Iniciando importación de mapeo desde ups_profesional.csv...")
-
+    print("\n[Mapeo] Iniciando importación de mapeo desde CSV...")
+    
     # 1. Limpiar citas, referencias, programaciones y relaciones intermedias
     print("[Mapeo] Limpiando tablas dependientes de turnos y mapeos antiguos...")
     db.query(Appointment).delete()
@@ -227,182 +242,40 @@ def seed_professional_service_mapping(db):
     db.execute(text("DELETE FROM profesional_servicios"))
     db.commit()
 
-    # 2. Desactivar todos los profesionales y servicios de la DB por defecto
-    print("[Mapeo] Desactivando temporalmente todo el catálogo de médicos y servicios...")
-    db.query(Professional).update({Professional.activo: False})
-    db.query(Service).update({Service.activo: False})
-    db.commit()
+    # 2. Ejecutar el nuevo ETL simplificado
+    EtlService.sync_services()
+    EtlService.sync_professionals()
+    EtlService.sync_professional_services()
+    EtlService.sync_patients()
 
-    # 3. Cargar y normalizar todos los profesionales en memoria
-    print("[Mapeo] Precargando profesionales de la DB para emparejamiento por aproximación...")
-    db_profs = []
-    
-    def normalize(text):
-        if not text:
-            return ""
-        text = unicodedata.normalize('NFKD', text).encode('ASCII', 'ignore').decode('utf-8')
-        return " ".join(text.upper().replace(",", " ").replace("-", " ").replace('"', '').split())
-
-    for p in db.query(Professional).all():
-        full_p = f"{p.apellido_paterno} {p.apellido_materno} {p.nombres}"
-        full_n = f"{p.nombres} {p.apellido_paterno} {p.apellido_materno}"
-        db_profs.append({
-            "id": p.id,
-            "model": p,
-            "combos": [normalize(full_p), normalize(full_n)],
-            "words": set(normalize(full_p).split())
-        })
-
-
-    # 4. Leer archivo de mapeo y resolver dinámicamente
-    file_path = "D:/tmp/test_cita/sis_citas/ups_profesional.csv"
-    if not os.path.exists(file_path):
-        file_path = "D:/tmp/test_cita/ups_profesional.csv"
-        if not os.path.exists(file_path):
-            print(f"[ERROR] Archivo de mapeo no encontrado.")
-            return
-
-    def match_service_name(legacy_name_raw: str, target_name_raw: str) -> bool:
-        legacy_norm = normalize(legacy_name_raw)
-        target_norm = normalize(target_name_raw)
-        
-        for prefix in ["CONSULTA EXTERNA", "TELEMEDICINA"]:
-            if target_norm.startswith(prefix):
-                target_norm = target_norm.replace(prefix, "").strip()
-                
-        if target_norm.startswith("-") or target_norm.startswith(" "):
-            target_norm = target_norm.lstrip("-").strip()
-            
-        if not target_norm or not legacy_norm:
-            return False
-            
-        if legacy_norm == target_norm or legacy_norm in target_norm or target_norm in legacy_norm:
-            return True
-            
-        legacy_words = [w for w in legacy_norm.split() if w not in ["Y", "O", "DE", "CON", "EL", "LA", "EN"]]
-        target_words = [w for w in target_norm.split() if w not in ["Y", "O", "DE", "CON", "EL", "LA", "EN"]]
-        
-        common = set(legacy_words).intersection(set(target_words))
-        return len(common) >= 1
-
+    # 3. Sembrar agenda activa por defecto para mañana
+    print("[Mapeo] Sembrando agendas activas para mañana...")
     tomorrow = date.today() + timedelta(days=1)
-    mapped_count = 0
-    ignored_count = 0
     seeded_keys = set()
+    mapped_count = 0
 
-    with open(file_path, "r", encoding="utf-8") as f:
-        reader = csv.reader(f, delimiter=";")
-        header = next(reader)
-        
-        # Encontrar índices de columnas
-        idx_srv = header.index('"servicio"') if '"servicio"' in header else header.index('servicio')
-        idx_prof_name = header.index('"profecional"') if '"profecional"' in header else header.index('profecional')
-        idx_cod = header.index('codpsal')
-        
-        for row in reader:
-            if not row or len(row) < max(idx_srv, idx_prof_name, idx_cod) + 1:
-                continue
-            file_srv = row[idx_srv].replace('"', '').strip()
-            file_prof = row[idx_prof_name].replace('"', '').strip()
-            file_cod = row[idx_cod].replace('"', '').strip()
-
-            # A. Obtener el servicio real de forma dinámica
-            srv = db.query(Service).filter(Service.nombre == file_srv.strip().upper()).first()
-            if not srv:
-                cleaned_srv = file_srv.strip().upper()
-                if cleaned_srv.startswith("CONSULTA EXTERNA -"):
-                    cleaned_srv = cleaned_srv.replace("CONSULTA EXTERNA -", "").strip()
-                srv = db.query(Service).filter(Service.nombre == cleaned_srv).first()
-                
-            if not srv:
-                for s in db.query(Service).all():
-                    if match_service_name(s.nombre, file_srv):
-                        srv = s
-                        break
-            
-            if not srv:
-                print(f"[Ignorado] Servicio no encontrado en BD: '{file_srv}'")
-                ignored_count += 1
-                continue
-            srv_id = srv.id
-
-            # B. Buscar profesional por DNI o DNI temporal primero
-            matched_p = None
-            if file_cod.isdigit() and len(file_cod) >= 8:
-                matched_p = db.query(Professional).filter_by(numero_documento=file_cod).first()
-            elif db.query(Professional).filter_by(numero_documento=f"TEMP-{file_cod}").first():
-                matched_p = db.query(Professional).filter_by(numero_documento=f"TEMP-{file_cod}").first()
-
-            if not matched_p:
-                # Buscar por coincidencia aproximada
-                norm_file = normalize(file_prof)
-                file_words = set(norm_file.split())
-                
-                # Match exacto de combos
-                for db_p in db_profs:
-                    if any(norm_file == combo for combo in db_p["combos"]):
-                        matched_p = db_p["model"]
-                        break
-            
-            # Match por intersección (umbral >= 60%)
-            if not matched_p:
-                best_ratio = 0
-                for db_p in db_profs:
-                    intersection = file_words.intersection(db_p["words"])
-                    union = file_words.union(db_p["words"])
-                    ratio = len(intersection) / len(union) if union else 0
-                    if ratio >= 0.60 and ratio > best_ratio:
-                        best_ratio = ratio
-                        matched_p = db_p["model"]
-
-            if not matched_p:
-                print(f"[Ignorado] Médico no encontrado: '{file_prof}'")
-                ignored_count += 1
-                continue
-
-            # C. Habilitar servicio y profesional
-            srv.activo = True
-            db.add(srv)
-
-            matched_p.activo = True
-            db.add(matched_p)
-
-            # D. Asociar relación en profesional_servicios
-            if srv and srv not in matched_p.servicios:
-                matched_p.servicios.append(srv)
-                db.add(matched_p)
-
-            # E. Sembrar agenda activa por defecto para mañana
-            # Asegurar que no creemos duplicados simultáneos en el mismo día/turno
-            key = (matched_p.id, tomorrow, "MAÑANA")
-            if key not in seeded_keys:
-                existing_prog = db.query(ProgramacionTurno).filter_by(
-                    id_profesional=matched_p.id,
-                    fecha=tomorrow,
-                    turno="MAÑANA",
-                    estado="ACTIVO"
-                ).first()
-
-                if not existing_prog:
-                    prog = ProgramacionTurno(
-                        id_profesional=matched_p.id,
-                        id_servicio=srv_id,
-                        fecha=tomorrow,
-                        hora_inicio=time(8, 0),
-                        hora_fin=time(13, 0),
-                        cupos_totales=20,
-                        cupos_disponibles=20,
-                        intervalo_minutos=15,
-                        estado="ACTIVO",
-                        turno="MAÑANA"
-                    )
-                    db.add(prog)
-                seeded_keys.add(key)
-
+    rels = db.query(ProfessionalService).all()
+    for r in rels:
+        key = (r.id_profesional, tomorrow, "MAÑANA")
+        if key not in seeded_keys:
+            prog = ProgramacionTurno(
+                id_profesional=r.id_profesional,
+                id_servicio=r.id_servicio,
+                fecha=tomorrow,
+                hora_inicio=time(8, 0),
+                hora_fin=time(13, 0),
+                cupos_totales=20,
+                cupos_disponibles=20,
+                intervalo_minutos=15,
+                estado="ACTIVO",
+                turno="MAÑANA"
+            )
+            db.add(prog)
+            seeded_keys.add(key)
             mapped_count += 1
 
     db.commit()
-    print(f"[Mapeo] Finalizado. Relaciones mapeadas y activadas con éxito: {mapped_count}. Registros ignorados: {ignored_count}")
+    print(f"[Mapeo] Finalizado. Agendas activas creadas para mañana: {mapped_count}")
 
 if __name__ == "__main__":
     seed_all()

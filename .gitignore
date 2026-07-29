@@ -1,9 +1,23 @@
+# Entorno virtual y temporales de Python
 .venv/
 __pycache__/
 *.pyc
+
+# Archivos de configuración local y credenciales
 .env
-alembic.ini
+
+# Logs y reportes
 *.log
-*.pdf
-cola_impresion/
-static/assets/
+output
+
+# Carpeta temporal del asistente
+scratch/
+
+# Datos con Información Personal Identificable (PII)
+app/data/
+
+# Archivos comprimidos y binarios
+*.rar
+*.zip
+*.7z
+*.exe

@@ -49,10 +49,12 @@ async def maintenance_middleware(request: Request, call_next):
         maintenance_active = False
         try:
             db = SessionLocal()
-            cfg = db.query(SystemConfig).filter_by(clave="MAINTENANCE_MODE").first()
-            if cfg:
-                maintenance_active = cfg.valor.strip().lower() in ("true", "1", "yes")
-            db.close()
+            try:
+                cfg = db.query(SystemConfig).filter_by(clave="MAINTENANCE_MODE").first()
+                if cfg:
+                    maintenance_active = cfg.valor.strip().lower() in ("true", "1", "yes")
+            finally:
+                db.close()
         except Exception:
             pass
             
@@ -67,7 +69,7 @@ async def maintenance_middleware(request: Request, call_next):
                 else:
                     return JSONResponse(status_code=503, content={"detail": "Sistema en mantenimiento."})
             
-            is_admin = "gestionar_usuarios" in permissions
+            is_admin = "gestionar_configuracion" in permissions
             if not is_admin:
                 if path.startswith("/web"):
                     return RedirectResponse(url="/web/maintenance")
@@ -125,40 +127,44 @@ async def startup_event():
     from app.models.tracking import SystemConfig
     try:
         db = SessionLocal()
-        default_configs = [
-            ("HORARIO_ENTREGA_ADMISION", '{"start": "00:00:00", "end": "23:59:59"}', "Horario de entrega de citas."),
-            ("RENAES_LOCAL", "00002421", "Código RENAES del Hospital local."),
-            ("NOMBRE_ESTABLECIMIENTO", "HOSPITAL DE APOYO DE QUILLABAMBA", "Nombre oficial del establecimiento de salud."),
-            ("MIN_CUPOS_TURNO", "16", "Número mínimo de cupos permitidos al registrar un turno médico."),
-            ("ENABLE_TICKET_PRINTING", "true", "Indica si la impresión física de tickets térmicos está habilitada."),
-            ("MAX_TICKETS_BATCH", "15", "Número máximo de tickets a procesar e imprimir en un solo lote."),
-            ("MAINTENANCE_MODE", "false", "Activa el modo mantenimiento global."),
-            ("SEND_SMS", "true", "Activa el envío automatizado de notificaciones SMS."),
-            ("PRINT_SCHEDULES", json.dumps({
-                "today_start": "06:00:00",
-                "today_end": "15:00:00",
-                "tomorrow_start": "12:00:00",
-                "saturday_start": "06:00:00",
-                "saturday_end": "09:00:00"
-            }), "JSON con la programación permitida de impresión por ventanas de tiempo."),
-            ("SMS_USER", "JZOX1F", "Usuario del Gateway SMS API."),
-            ("SMS_PASS", "dhtrfn3os6xvv5", "Password/Key del Gateway SMS API."),
-            ("SMS_GATEWAY_URL", "https://api.sms-gate.app/3rdparty/v1/message", "Dirección del endpoint del Gateway de envío de SMS."),
-            ("PRINTER_IP", "172.30.2.123", "IP de red de la ticketera térmica."),
-            ("PRINTER_PORT", "9100", "Puerto TCP de red de la ticketera térmica.")
-        ]
-        for clave, valor, desc in default_configs:
-            exist = db.query(SystemConfig).filter_by(clave=clave).first()
-            if not exist:
-                db.add(SystemConfig(clave=clave, valor=valor, descripcion=desc))
-        db.commit()
-        db.close()
-        print("[DB] Configuraciones de sistema sembradas.")
+        try:
+            default_configs = [
+                ("HORARIO_ENTREGA_ADMISION", '{"start": "00:00:00", "end": "23:59:59"}', "Horario de entrega de citas."),
+                ("RENAES_LOCAL", "00002421", "Código RENAES del Hospital local."),
+                ("NOMBRE_ESTABLECIMIENTO", "HOSPITAL DE APOYO DE QUILLABAMBA", "Nombre oficial del establecimiento de salud."),
+                ("MIN_CUPOS_TURNO", "16", "Número mínimo de cupos permitidos al registrar un turno médico."),
+                ("ENABLE_TICKET_PRINTING", "true", "Indica si la impresión física de tickets térmicos está habilitada."),
+                ("MAX_TICKETS_BATCH", "15", "Número máximo de tickets a procesar e imprimir en un solo lote."),
+                ("MAINTENANCE_MODE", "false", "Activa el modo mantenimiento global."),
+                ("SEND_SMS", "true", "Activa el envío automatizado de notificaciones SMS."),
+                ("PRINT_SCHEDULES", json.dumps({
+                    "today_start": "06:00:00",
+                    "today_end": "15:00:00",
+                    "tomorrow_start": "12:00:00",
+                    "saturday_start": "06:00:00",
+                    "saturday_end": "09:00:00"
+                }), "JSON con la programación permitida de impresión por ventanas de tiempo."),
+                ("SMS_USER", "JZOX1F", "Usuario del Gateway SMS API."),
+                ("SMS_PASS", "dhtrfn3os6xvv5", "Password/Key del Gateway SMS API."),
+                ("SMS_GATEWAY_URL", "https://api.sms-gate.app/3rdparty/v1/message", "Dirección del endpoint del Gateway de envío de SMS."),
+                ("PRINTER_IP", "172.30.2.123", "IP de red de la ticketera térmica."),
+                ("PRINTER_PORT", "9100", "Puerto TCP de red de la ticketera térmica.")
+            ]
+            for clave, valor, desc in default_configs:
+                exist = db.query(SystemConfig).filter_by(clave=clave).first()
+                if not exist:
+                    db.add(SystemConfig(clave=clave, valor=valor, descripcion=desc))
+            db.commit()
+            print("[DB] Configuraciones de sistema sembradas.")
+        finally:
+            db.close()
     except Exception as e:
         print(f"[DB] Error sembrando configuraciones: {e}")
             
-    # Arrancar la escucha en segundo plano para tickets de impresión
-    asyncio.create_task(CronPrinter.run_print_loop())
+    # Arrancar la escucha en segundo plano para tickets de impresión (excepto en modo pruebas)
+    from app.database import IS_TESTING
+    if not IS_TESTING:
+        asyncio.create_task(CronPrinter.run_print_loop())
 
 @app.get("/")
 async def root():

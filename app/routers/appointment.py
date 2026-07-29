@@ -12,13 +12,59 @@ from app.routers import check_session_api
 
 router = APIRouter(prefix="/appointments", tags=["Citas"], dependencies=[Depends(check_session_api)])
 
-@router.get("/shifts")
-def get_available_shifts(
-    service_id: int = None, 
-    fecha: str = None, 
+@router.get("/professionals-by-service")
+def get_professionals_by_service(
+    service_id: int,
     db: Session = Depends(get_db)
 ):
-    """Consulta los turnos programados (agendas) filtrados por servicio activo y fecha."""
+    """Retorna los profesionales asociados a un servicio específico."""
+    service = db.query(Service).filter_by(id=service_id, activo=True).first()
+    if not service:
+        raise HTTPException(status_code=404, detail="Servicio no encontrado.")
+    
+    active_profs = [p for p in service.profesionales if p.activo]
+    active_profs.sort(key=lambda x: x.apellido_paterno)
+    
+    return [
+        {
+            "id": p.id,
+            "full_name": p.full_name
+        }
+        for p in active_profs
+    ]
+
+@router.get("/shifts")
+def get_available_shifts(
+    request: Request,
+    service_id: int = None, 
+    fecha: str = None, 
+    profesional_id: int = None,
+    turno: str = None,
+    db: Session = Depends(get_db)
+):
+    """Consulta los turnos programados (agendas) filtrados por servicio activo y otros parámetros."""
+    from app.models.user import User
+    from app.models.tracking import SystemConfig
+    import json
+
+    operator_id = request.session.get("user_id", 1)
+    operator = db.query(User).filter_by(id=operator_id).first()
+
+    is_outside_schedule = False
+    if operator and not operator.has_permission("gestionar_usuarios"):
+        now_time = datetime.now().time()
+        config_key = f"HORARIO_ENTREGA_{operator.roles[0].name}" if operator.roles else "HORARIO_ENTREGA_ADMISION"
+        cfg = db.query(SystemConfig).filter_by(clave=config_key).first()
+        if cfg:
+            try:
+                limits = json.loads(cfg.valor)
+                start_time = datetime.strptime(limits["start"], "%H:%M:%S").time()
+                end_time = datetime.strptime(limits["end"], "%H:%M:%S").time()
+                if not (start_time <= now_time <= end_time):
+                    is_outside_schedule = True
+            except Exception as e:
+                pass
+
     query = db.query(ProgramacionTurno).join(Service).filter(
         ProgramacionTurno.estado == "ACTIVO",
         Service.activo == True
@@ -26,23 +72,35 @@ def get_available_shifts(
     
     if service_id:
         query = query.filter(ProgramacionTurno.id_servicio == service_id)
-    if fecha:
+    if fecha and fecha.strip():
         query = query.filter(ProgramacionTurno.fecha == datetime.strptime(fecha, "%Y-%m-%d").date())
+    if profesional_id:
+        query = query.filter(ProgramacionTurno.id_profesional == profesional_id)
+    if turno and turno.strip():
+        query = query.filter(ProgramacionTurno.turno == turno.strip())
         
     shifts = query.order_by(ProgramacionTurno.fecha, ProgramacionTurno.hora_inicio).all()
-    return [
-        {
-            "id": s.id,
-            "professional": s.profesional.full_name if s.profesional else "N/A",
-            "service": s.servicio.nombre,
-            "fecha": s.fecha.strftime("%Y-%m-%d"),
-            "time": f"{s.hora_inicio.strftime('%H:%M')} - {s.hora_fin.strftime('%H:%M')}",
-            "cupos_totales": s.cupos_totales,
-            "cupos_disponibles": s.cupos_disponibles,
-            "turno": s.turno
-        }
-        for s in shifts
-    ]
+    
+    return {
+        "is_outside_schedule": is_outside_schedule,
+        "shifts": [
+            {
+                "id": s.id,
+                "professional": s.profesional.full_name if s.profesional else "N/A",
+                "service": s.servicio.nombre,
+                "fecha": s.fecha.strftime("%Y-%m-%d"),
+                "time": f"{s.hora_inicio.strftime('%H:%M')} - {s.hora_fin.strftime('%H:%M')}",
+                "cupos_totales": s.cupos_totales,
+                "cupos_disponibles": s.cupos_disponibles,
+                "turno": s.turno,
+                "sexo_permitido": s.servicio.sexo_permitido,
+                "edad_minima": s.servicio.edad_minima,
+                "edad_maxima": s.servicio.edad_maxima,
+                "exonerable": s.servicio.exonerable
+            }
+            for s in shifts
+        ]
+    }
 
 @router.post("/book")
 def book_appointment(

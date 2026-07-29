@@ -4,11 +4,11 @@
 {% block header_title %}Reservar Nueva Cita Médica{% endblock %}
 
 {% block content %}
-<div class="row g-4">
-    <!-- Panel Izquierdo: Selección de Asegurado y Filtros -->
-    <div class="col-lg-5">
+<div class="row g-4 mb-4">
+    <!-- Panel Superior Izquierdo: Selección de Asegurado -->
+    <div class="col-lg-6">
         <!-- Tarjeta Asegurado -->
-        <div class="card border-0 bg-white p-4 mb-4">
+        <div class="card border-0 bg-white p-4 h-100">
             <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-user-check text-primary"></i> 1. Seleccione Paciente</h5>
             <div class="mb-3 position-relative">
                 <input type="text" id="px-search" class="form-control bg-light border-0" placeholder="Buscar DNI o nombre..." autocomplete="off">
@@ -31,100 +31,137 @@
                 </div>
             </div>
         </div>
+    </div>
 
-        <!-- Tarjeta Filtros de Agenda -->
-        <div class="card border-0 bg-white p-4">
+    <!-- Panel Superior Derecho: Filtros de Agenda -->
+    <div class="col-lg-6">
+        <div class="card border-0 bg-white p-4 h-100">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-filter text-info"></i> 2. Filtrar Agenda</h5>
             </div>
             <div class="mb-3">
-                <label class="form-label">Especialidad / UPS</label>
-                <select id="filter-service" class="form-select" onchange="loadShifts();">
+                <label class="form-label font-weight-semibold">Especialidad / UPS</label>
+                <select id="filter-service" class="form-select" onchange="onServiceChanged();">
                     <option value="">Seleccione especialidad...</option>
                     {% for s in servicios %}
-                        <option value="{{ s.id }}">{{ s.nombre }}</option>
+                        <option value="{{ s.id }}" 
+                                data-sexo="{{ s.sexo_permitido or '' }}"
+                                data-min-edad="{{ s.edad_minima or '' }}"
+                                data-max-edad="{{ s.edad_maxima or '' }}">{{ s.nombre }}</option>
                     {% endfor %}
                 </select>
             </div>
             <div class="mb-3">
-                <label class="form-label">Fecha de Atención</label>
-                <input type="date" id="filter-date" class="form-control" onchange="loadShifts();" value="{{ today_date }}">
+                <label class="form-label font-weight-semibold">Médico / Profesional</label>
+                <select id="filter-professional" class="form-select" onchange="loadShifts();" disabled>
+                    <option value="">Todos los profesionales</option>
+                </select>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-md-6">
+                    <label class="form-label font-weight-semibold">Fecha de Atención</label>
+                    <input type="date" id="filter-date" class="form-control" onchange="loadShifts();">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label font-weight-semibold">Turno</label>
+                    <select id="filter-shift" class="form-select" onchange="loadShifts();">
+                        <option value="">Todos los turnos</option>
+                        <option value="MAÑANA">MAÑANA</option>
+                        <option value="TARDE">TARDE</option>
+                    </select>
+                </div>
             </div>
         </div>
     </div>
+</div>
 
-    <!-- Panel Derecho: Turnos y Reservación -->
-    <div class="col-lg-7">
-        <div class="card border-0 bg-white p-4 h-100">
+<div class="row g-4">
+    <!-- Panel Inferior: Turnos y Reservación -->
+    <div class="col-12">
+        <div class="card border-0 bg-white p-4">
             <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-list-check text-success"></i> 3. Turnos y Horarios Disponibles</h5>
             
             <div id="shifts-list" class="row g-3">
                 <!-- Se cargan dinámicamente -->
                 <div class="text-center py-5 text-muted w-100">
                     <i class="fa-solid fa-calendar-alt fa-3x mb-3 text-black-50"></i>
-                    <p>Seleccione especialidad y fecha para ver los turnos disponibles.</p>
+                    <p>Seleccione especialidad para ver los turnos disponibles.</p>
                 </div>
             </div>
 
-            <!-- Parámetros adicionales de reserva -->
-            <div id="booking-options-card" style="display: none;" class="mt-4 border-top pt-3">
-                <h6 class="font-weight-bold text-dark mb-3">Opciones Adicionales de Cita</h6>
-                <div class="row g-3">
-                    <div class="col-md-12">
-                        <label class="form-label font-weight-bold">Financiamiento de la Cita <span class="text-danger">*</span></label>
-                        <select id="booking-financiador" class="form-select mb-2" onchange="onFinanciadorChanged();" required>
-                            {% for f in financiadores %}
-                                <option value="{{ f.id }}" data-tipo="{{ f.tipo }}">{{ f.descripcion }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="col-md-12" id="boleta-input-container" style="display: none;">
-                        <label class="form-label font-weight-bold">Número de Boleta de Caja <span class="text-danger">*</span></label>
-                        <input type="text" id="txt-boleta" class="form-control" placeholder="Ejem: B001-00045612" autocomplete="off">
-                        <span class="text-muted small d-block mt-1">Obligatorio para pagos directos de usuarios en caja.</span>
-                    </div>
-
-                    <div class="col-md-12 text-start" id="referral-input-container" style="display: none;">
-                        <div class="alert alert-warning py-2 mb-2 small text-dark border-0">
-                            <i class="fa-solid fa-circle-info text-warning me-1"></i> El paciente tiene SIS adscrito a otra IPRESS. Se requiere registrar su Hoja de Referencia para continuar bajo cobertura de SIS.
+            <!-- Modal de Confirmación de Cita -->
+            <div class="modal fade" id="confirmBookingModal" tabindex="-1" aria-labelledby="confirmBookingModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-lg">
+                    <div class="modal-content border-0 shadow">
+                        <div class="modal-header bg-primary text-white">
+                            <h5 class="modal-title font-weight-bold" id="confirmBookingModalLabel">
+                                <i class="fa-solid fa-circle-check me-2"></i>Confirmar Reserva de Cita Médica
+                            </h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        <div class="row g-2">
-                            <div class="col-md-6">
-                                <label class="form-label font-weight-bold small">Número de Hoja de Referencia <span class="text-danger">*</span></label>
-                                <input type="text" id="txt-referencia-num" class="form-control form-control-sm" placeholder="Ej: REF-0001234" autocomplete="off">
+                        <div class="modal-body p-4">
+                            <!-- Resumen de Datos de la Reserva -->
+                            <div class="bg-light rounded-3 p-3 mb-4">
+                                <h6 class="font-weight-bold text-secondary border-bottom pb-2 mb-2"><i class="fa-solid fa-info-circle me-1"></i> Resumen de Reserva</h6>
+                                <div class="row g-3">
+                                    <div class="col-md-6"><strong>Paciente:</strong> <span id="modal-px-name" class="text-dark font-weight-medium"></span></div>
+                                    <div class="col-md-6"><strong>Especialidad:</strong> <span id="modal-service-name" class="text-dark font-weight-medium"></span></div>
+                                    <div class="col-md-6"><strong>Médico:</strong> <span id="modal-prof-name" class="text-dark font-weight-medium"></span></div>
+                                    <div class="col-md-6"><strong>Fecha y Hora:</strong> <span id="modal-shift-time" class="text-dark font-weight-medium"></span></div>
+                                </div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label font-weight-bold small">Código RENAES Origen <span class="text-danger">*</span></label>
-                                <input type="text" id="txt-referencia-origen" class="form-control form-control-sm" placeholder="Ej: 00002130" autocomplete="off">
+
+                            <!-- Opciones Adicionales -->
+                            <div class="row g-3">
+                                <div class="col-md-12">
+                                    <label class="form-label font-weight-bold">Financiamiento de la Cita <span class="text-danger">*</span></label>
+                                    <select id="booking-financiador" class="form-select mb-2" onchange="onFinanciadorChanged();" required>
+                                        {% for f in financiadores %}
+                                            <option value="{{ f.id }}" data-tipo="{{ f.tipo }}">{{ f.descripcion }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                <div class="col-md-12" id="boleta-input-container" style="display: none;">
+                                    <label class="form-label font-weight-bold">Número de Boleta de Caja <span class="text-danger">*</span></label>
+                                    <input type="text" id="txt-boleta" class="form-control" placeholder="Ejem: B001-00045612" autocomplete="off">
+                                    <span class="text-muted small d-block mt-1">Obligatorio para pagos directos de usuarios en caja.</span>
+                                </div>
+
+                                <div class="col-md-12 text-start" id="referral-input-container" style="display: none;">
+                                    <div class="alert alert-warning py-2 mb-2 small text-dark border-0">
+                                        <i class="fa-solid fa-circle-info text-warning me-1"></i> El paciente tiene SIS adscrito a otra IPRESS. Se requiere registrar su Hoja de Referencia para continuar bajo cobertura de SIS.
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label class="form-label font-weight-bold small">Número de Hoja de Referencia <span class="text-danger">*</span></label>
+                                            <input type="text" id="txt-referencia-num" class="form-control form-control-sm" placeholder="Ej: REF-0001234" autocomplete="off">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label font-weight-bold small">Código RENAES Origen <span class="text-danger">*</span></label>
+                                            <input type="text" id="txt-referencia-origen" class="form-control form-control-sm" placeholder="Ej: 00002130" autocomplete="off">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-12" id="adicional-container" style="display: none;">
+                                    <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25 mt-3">
+                                        <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-adicional">
+                                        <label class="form-check-label font-weight-medium" for="chk-adicional">
+                                            <strong>Cupo Adicional Autorizado</strong>
+                                            <span class="d-block text-muted small">Supera el límite si el médico autoriza</span>
+                                        </label>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="col-md-6">
-                        <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25">
-                            <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-adicional">
-                            <label class="form-check-label font-weight-medium" for="chk-adicional">
-                                <strong>Cupo Adicional Autorizado</strong>
-                                <span class="d-block text-muted small">Supera el límite si el médico autoriza</span>
-                            </label>
+                        <div class="modal-footer bg-light border-0">
+                            <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="button" id="btn-confirm-booking" class="btn btn-primary px-4 font-weight-bold" onclick="bookSelectedShift();">
+                                <i class="fa-solid fa-check-circle"></i> CONFIRMAR Y EMITIR CITA
+                            </button>
                         </div>
                     </div>
-                    <div class="col-md-6">
-                        <div class="form-check form-switch p-3 border rounded-3 bg-light bg-opacity-25">
-                            <input class="form-check-input ms-0 me-2" type="checkbox" id="chk-web">
-                            <label class="form-check-label font-weight-medium" for="chk-web">
-                                <strong>Bandera Cita Web</strong>
-                                <span class="d-block text-muted small">Registrar como cita externa web</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="mt-4">
-                    <button type="button" id="btn-confirm-booking" class="btn btn-primary btn-lg w-100 py-3 font-weight-bold" onclick="bookSelectedShift();">
-                        <i class="fa-solid fa-check-circle"></i> CONFIRMAR Y EMITIR CITAS
-                    </button>
                 </div>
             </div>
         </div>
@@ -138,8 +175,100 @@
     let selectedPatient = null;
     let selectedShiftId = null;
     let doctorsList = [];
+    let isOutsideSchedule = false;
+    const hasAdicionalPermission = {% if 'registrar_citas_adicionales' in user_perms %}true{% else %}false{% endif %};
+    const hasExonerarPermission = {% if 'exonerar_cita' in user_perms %}true{% else %}false{% endif %};
+    let currentShifts = [];
+    let currentPatientActiveSIS = false;
+    let currentPatientActiveConvenios = [];
+
+    function filterServicesByPatient() {
+        const selectSrv = document.getElementById("filter-service");
+        const wrapper = selectSrv.nextSibling;
+        const inputSrv = wrapper ? wrapper.querySelector("input") : null;
+        
+        let age = null;
+        let sex = null;
+        if (selectedPatient) {
+            sex = (selectedPatient.sex || selectedPatient.sexo || "").toString().trim().toUpperCase();
+            const partsPx = selectedPatient.age.split('-');
+            const dob = new Date(partsPx[0], partsPx[1] - 1, partsPx[2]);
+            const today = new Date();
+            age = today.getFullYear() - dob.getFullYear();
+            const m = today.getMonth() - dob.getMonth();
+            if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+                age--;
+            }
+        }
+        
+        for (let option of selectSrv.options) {
+            if (!option.value) continue;
+            
+            const allowedSex = option.dataset.sexo ? option.dataset.sexo.trim().toUpperCase() : "";
+            const minAge = option.dataset.minEdad ? parseInt(option.dataset.minEdad) : null;
+            const maxAge = option.dataset.maxEdad ? parseInt(option.dataset.maxEdad) : null;
+            
+            let allowed = true;
+            if (selectedPatient) {
+                if (allowedSex && sex !== allowedSex) {
+                    allowed = false;
+                }
+                if (minAge !== null && age < minAge) {
+                    allowed = false;
+                }
+                if (maxAge !== null && age > maxAge) {
+                    allowed = false;
+                }
+            }
+            
+            option.disabled = !allowed;
+            if (allowed) {
+                option.style.display = "block";
+            } else {
+                option.style.display = "none";
+            }
+        }
+        
+        if (selectSrv.selectedIndex >= 0 && selectSrv.options[selectSrv.selectedIndex].disabled) {
+            selectSrv.value = "";
+            if (inputSrv) inputSrv.value = "";
+            onServiceChanged();
+        }
+    }
+
+    function applyFinancingFilters(hasActiveSIS, activeConveniosIds, isServiceExonerable) {
+        const selectFin = document.getElementById("booking-financiador");
+        for (let option of selectFin.options) {
+            const val = option.value;
+            const tipo = option.dataset.tipo;
+            
+            let allowed = false;
+            if (val === "1") {
+                allowed = true; // Particular (USUARIO) always allowed
+            } else if (val === "2") {
+                allowed = hasActiveSIS;
+            } else if (val === "11" || option.text.toUpperCase().includes("EXONERADO")) {
+                allowed = hasExonerarPermission || isServiceExonerable;
+            } else if (tipo === "CONVENIO") {
+                allowed = activeConveniosIds.includes(parseInt(val));
+            }
+            
+            option.disabled = !allowed;
+            if (allowed) {
+                option.style.display = "block";
+            } else {
+                option.style.display = "none";
+            }
+        }
+        
+        if (selectFin.selectedIndex < 0 || selectFin.options[selectFin.selectedIndex].disabled) {
+            selectFin.value = "1";
+        }
+        onFinanciadorChanged();
+    }
 
     document.addEventListener("DOMContentLoaded", () => {
+        initAutocomplete("filter-service", "Buscar especialidad...");
     });
 
     // Autocomplete Pacientes
@@ -189,8 +318,15 @@
 
     function selectPatient(p) {
         selectedPatient = p;
+        filterServicesByPatient();
         pxSearch.value = p.full_name;
         pxAutocomplete.style.display = "none";
+
+        // Deseleccionar turnos previos al cambiar de paciente
+        selectedShiftId = null;
+        document.querySelectorAll(".shift-card").forEach(card => {
+            card.classList.remove("border-primary", "bg-primary", "bg-opacity-10");
+        });
 
         document.getElementById("selected-px-id").value = p.id;
         document.getElementById("lbl-px-name").innerText = p.full_name;
@@ -207,89 +343,141 @@
         document.getElementById("txt-boleta").value = "";
         
         insBadge.innerText = p.financiador;
-        if (p.financiador === "SIS" || p.financiador === "S.I.S") {
-            insBadge.className = "badge bg-warning text-dark";
-            insBadge.innerText = "Verificando SIS...";
-            btnConfirm.disabled = true;
-            
-            fetch(`/patients/${p.id}/validate-sis`)
-                .then(res => res.json())
-                .then(res => {
-                    if (res.valid) {
-                        insBadge.className = "badge bg-success";
-                        insBadge.innerText = "SIS Activo - Quillabamba";
-                        selectFin.value = "2"; // S.I.S ID
-                        selectFin.disabled = true;
-                        document.getElementById("referral-input-container").style.display = "none";
-                        onFinanciadorChanged();
-                        btnConfirm.disabled = false;
-                    } else if (res.requires_referral) {
-                        insBadge.className = "badge bg-warning text-dark";
-                        insBadge.innerText = "SIS - Otra IPRESS (Requiere Ref.)";
-                        selectFin.value = "2"; // S.I.S ID
-                        selectFin.disabled = true;
-                        
-                        document.getElementById("referral-input-container").style.display = "block";
-                        document.getElementById("txt-referencia-origen").value = res.renaes_origen || "";
-                        document.getElementById("txt-referencia-num").value = "";
-                        
-                        onFinanciadorChanged();
-                        btnConfirm.disabled = false;
-                        
-                        Swal.fire({
-                            title: "SIS Adscrito a Otro Establecimiento",
-                            text: "El paciente cuenta con SIS Activo pero está adscrito a otra IPRESS. Se habilitó el registro de su Hoja de Referencia para continuar bajo la cobertura SIS.",
-                            icon: "info",
-                            confirmButtonText: "Entendido"
-                        });
-                    } else {
-                        insBadge.className = "badge bg-danger";
-                        insBadge.innerText = "SIS Inválido / Inactivo";
-                        selectFin.value = "1"; // Forzar USUARIO (Particular)
-                        selectFin.disabled = false;
-                        document.getElementById("referral-input-container").style.display = "none";
-                        onFinanciadorChanged();
-                        btnConfirm.disabled = false;
-                        Swal.fire({
-                            title: "SIS No Válido para Atención",
-                            text: res.reason + " Se ha configurado financiamiento como Particular (USUARIO) de forma alternativa.",
-                            icon: "warning",
-                            confirmButtonText: "Entendido"
-                        });
-                    }
-                })
-                .catch(err => {
-                    insBadge.className = "badge bg-secondary";
-                    insBadge.innerText = "Error Validación SIS";
-                    selectFin.value = "1";
-                    selectFin.disabled = false;
-                    document.getElementById("referral-input-container").style.display = "none";
-                    onFinanciadorChanged();
-                    btnConfirm.disabled = false;
-                });
-        } else {
-            if (p.financiador === "Particular" || p.financiador === "USUARIO") {
-                insBadge.className = "badge bg-secondary";
-                selectFin.value = "1"; // USUARIO
-            } else {
-                insBadge.className = "badge bg-success";
-                // Buscar coincidencia en select
-                let found = false;
-                for (let option of selectFin.options) {
-                    if (option.text.toUpperCase().includes(p.financiador.toUpperCase())) {
-                        selectFin.value = option.value;
-                        found = true;
-                        break;
-                    }
+
+        function applyFinancingFilters(hasActiveSIS, activeConveniosIds) {
+            for (let option of selectFin.options) {
+                const val = option.value;
+                const tipo = option.dataset.tipo;
+                
+                let allowed = false;
+                if (val === "1") {
+                    allowed = true; // Particular (USUARIO) always allowed
+                } else if (val === "2") {
+                    allowed = hasActiveSIS;
+                } else if (val === "11" || option.text.toUpperCase().includes("EXONERADO")) {
+                    allowed = hasExonerarPermission;
+                } else if (tipo === "CONVENIO") {
+                    allowed = activeConveniosIds.includes(parseInt(val));
                 }
-                if (!found) selectFin.value = "1";
+                
+                option.disabled = !allowed;
+                if (allowed) {
+                    option.style.display = "block";
+                } else {
+                    option.style.display = "none";
+                }
             }
-            document.getElementById("referral-input-container").style.display = "none";
-            onFinanciadorChanged();
+            
+            if (selectFin.selectedIndex < 0 || selectFin.options[selectFin.selectedIndex].disabled) {
+                selectFin.value = "1";
+                onFinanciadorChanged();
+            }
         }
 
+        // Fetch active agreements and apply filters
+        fetch(`/patients/${p.id}/active-agreements`)
+            .then(res => res.json())
+            .then(agreementsData => {
+                const activeConvs = agreementsData.financiadores || [];
+                currentPatientActiveConvenios = activeConvs;
+                
+                if (p.financiador === "SIS" || p.financiador === "S.I.S") {
+                    insBadge.className = "badge bg-warning text-dark";
+                    insBadge.innerText = "Verificando SIS...";
+                    btnConfirm.disabled = true;
+                    
+                    fetch(`/patients/${p.id}/validate-sis`)
+                        .then(res => res.json())
+                        .then(res => {
+                            let hasSIS = false;
+                            if (res.valid) {
+                                insBadge.className = "badge bg-success";
+                                insBadge.innerText = "SIS Activo - Quillabamba";
+                                hasSIS = true;
+                                document.getElementById("referral-input-container").style.display = "none";
+                            } else if (res.requires_referral) {
+                                insBadge.className = "badge bg-warning text-dark";
+                                insBadge.innerText = "SIS - Otra IPRESS (Requiere Ref.)";
+                                hasSIS = true;
+                                
+                                document.getElementById("referral-input-container").style.display = "block";
+                                document.getElementById("txt-referencia-origen").value = res.renaes_origen || "";
+                                document.getElementById("txt-referencia-num").value = "";
+                                
+                                Swal.fire({
+                                    title: "SIS Adscrito a Otro Establecimiento",
+                                    text: "El paciente cuenta con SIS Activo pero está adscrito a otra IPRESS. Se habilitó el registro de su Hoja de Referencia para continuar bajo la cobertura SIS.",
+                                    icon: "info",
+                                    confirmButtonText: "Entendido"
+                                });
+                            } else {
+                                insBadge.className = "badge bg-danger";
+                                insBadge.innerText = "SIS Inválido / Inactivo";
+                                document.getElementById("referral-input-container").style.display = "none";
+                                Swal.fire({
+                                    title: "SIS No Válido para Atención",
+                                    text: res.reason + " Se ha configurado financiamiento Particular o Convenio alternativo.",
+                                    icon: "warning",
+                                    confirmButtonText: "Entendido"
+                                });
+                            }
+                            currentPatientActiveSIS = hasSIS;
+                            applyFinancingFilters(currentPatientActiveSIS, currentPatientActiveConvenios, false);
+                            if (hasSIS) {
+                                selectFin.value = "2";
+                                selectFin.disabled = true;
+                                onFinanciadorChanged();
+                            } else {
+                                selectFin.disabled = false;
+                            }
+                            btnConfirm.disabled = false;
+                        })
+                        .catch(err => {
+                            insBadge.className = "badge bg-secondary";
+                            insBadge.innerText = "Error Validación SIS";
+                            document.getElementById("referral-input-container").style.display = "none";
+                            currentPatientActiveSIS = false;
+                            applyFinancingFilters(currentPatientActiveSIS, currentPatientActiveConvenios, false);
+                            selectFin.disabled = false;
+                            btnConfirm.disabled = false;
+                        });
+                } else {
+                    insBadge.className = "badge bg-secondary";
+                    document.getElementById("referral-input-container").style.display = "none";
+                    currentPatientActiveSIS = false;
+                    applyFinancingFilters(currentPatientActiveSIS, currentPatientActiveConvenios, false);
+                    selectFin.disabled = false;
+                    
+                    let found = false;
+                    for (let option of selectFin.options) {
+                        if (!option.disabled && option.text.toUpperCase().includes(p.financiador.toUpperCase())) {
+                            selectFin.value = option.value;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        const firstActiveConv = Array.from(selectFin.options).find(o => !o.disabled && o.dataset.tipo === "CONVENIO");
+                        if (firstActiveConv) {
+                            selectFin.value = firstActiveConv.value;
+                        } else {
+                            selectFin.value = "1";
+                        }
+                    }
+                    onFinanciadorChanged();
+                    btnConfirm.disabled = false;
+                }
+            })
+            .catch(err => {
+                console.error("Error loading active agreements:", err);
+                currentPatientActiveSIS = false;
+                currentPatientActiveConvenios = [];
+                applyFinancingFilters(currentPatientActiveSIS, currentPatientActiveConvenios, false);
+                selectFin.disabled = false;
+                btnConfirm.disabled = false;
+            });
+
         document.getElementById("px-details").style.display = "block";
-        checkBookingOptionsVisible();
         
         Toast.fire({
             icon: 'success',
@@ -322,48 +510,109 @@
         }
     }
 
+    // Manejo de cambio de Especialidad
+    function onServiceChanged() {
+        const srvId = document.getElementById("filter-service").value;
+        const profSelect = document.getElementById("filter-professional");
+        
+        profSelect.innerHTML = '<option value="">Todos los profesionales</option>';
+        profSelect.disabled = true;
+        
+        if (!srvId) {
+            loadShifts();
+            return;
+        }
+        
+        fetch(`/appointments/professionals-by-service?service_id=${srvId}`)
+            .then(res => res.json())
+            .then(data => {
+                if (Array.isArray(data) && data.length > 0) {
+                    data.forEach(p => {
+                        const opt = document.createElement("option");
+                        opt.value = p.id;
+                        opt.textContent = p.full_name;
+                        profSelect.appendChild(opt);
+                    });
+                    profSelect.disabled = false;
+                }
+                loadShifts();
+            })
+            .catch(err => {
+                console.error("Error loading professionals:", err);
+                loadShifts();
+            });
+    }
+
     // Carga de Turnos
     function loadShifts() {
         const srvId = document.getElementById("filter-service").value;
         const dateVal = document.getElementById("filter-date").value;
+        const profId = document.getElementById("filter-professional").value;
+        const shiftVal = document.getElementById("filter-shift").value;
         
-        if (!srvId) return;
+        if (!srvId) {
+            document.getElementById("shifts-list").innerHTML = `
+                <div class="text-center py-5 text-muted w-100">
+                    <i class="fa-solid fa-calendar-alt fa-3x mb-3 text-black-50"></i>
+                    <p>Seleccione especialidad para ver los turnos disponibles.</p>
+                </div>
+            `;
+            return;
+        }
 
         const container = document.getElementById("shifts-list");
         container.innerHTML = `<div class="text-center py-5 w-100"><div class="spinner-border text-primary" role="status"></div></div>`;
 
-        fetch(`/appointments/shifts?service_id=${srvId}&fecha=${dateVal}`)
+        let url = `/appointments/shifts?service_id=${srvId}&fecha=${encodeURIComponent(dateVal)}`;
+        if (profId) {
+            url += `&profesional_id=${profId}`;
+        }
+        if (shiftVal) {
+            url += `&turno=${encodeURIComponent(shiftVal)}`;
+        }
+
+        fetch(url)
             .then(res => res.json())
-            .then(data => {
+            .then(resData => {
                 container.innerHTML = "";
-                if (data.length === 0) {
+                isOutsideSchedule = resData.is_outside_schedule;
+                const shifts = resData.shifts;
+                currentShifts = shifts;
+                if (shifts.length === 0) {
                     container.innerHTML = `
                         <div class="text-center py-5 text-muted w-100">
                             <i class="fa-solid fa-calendar-xmark fa-3x mb-3 text-black-50"></i>
-                            <p>No se encontraron agendas médicas programadas en esta fecha.</p>
+                            <p>No se encontraron agendas médicas con los filtros seleccionados.</p>
                         </div>
                     `;
                     return;
                 }
 
-                data.forEach(s => {
+                const daysOfWeek = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+                shifts.forEach(s => {
                     const col = document.createElement("div");
-                    col.className = "col-md-6";
+                    col.className = "col-md-6 col-lg-4";
                     
                     const isAgotado = s.cupos_disponibles <= 0;
+                    const parts = s.fecha.split('-');
+                    const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
+                    const dayName = daysOfWeek[dateObj.getDay()];
                     
                     col.innerHTML = `
                         <div class="card shift-card cursor-pointer h-100 border rounded-3 p-3 transition" 
                              onclick="selectShift(${s.id}, ${isAgotado})" 
                              id="shift-${s.id}">
                             <div class="d-flex justify-content-between align-items-center mb-2">
-                                <span class="badge bg-secondary bg-opacity-10 text-secondary">${s.turno}</span>
+                                <span class="badge bg-primary bg-opacity-10 text-primary fw-bold"><i class="fa-solid fa-calendar-day me-1"></i>${dayName} - ${s.turno}</span>
                                 <span class="badge ${isAgotado ? 'bg-danger' : 'bg-success'}">
                                     ${isAgotado ? 'Agotado' : s.cupos_disponibles + ' libres'}
                                 </span>
                             </div>
                             <h6 class="font-weight-bold text-dark mb-1">${s.professional}</h6>
-                            <small class="text-muted d-block mb-2">Hora: ${s.time}</small>
+                            <small class="text-muted d-block mb-2">
+                                <i class="fa-solid fa-calendar-day me-1 text-primary"></i><strong>Fecha:</strong> ${s.fecha} &nbsp;|&nbsp;
+                                <i class="fa-solid fa-clock me-1 text-info"></i><strong>Hora:</strong> ${s.time}
+                            </small>
                             <div class="progress" style="height: 6px;">
                                 <div class="progress-bar bg-primary" role="progressbar" 
                                      style="width: ${(s.cupos_totales - s.cupos_disponibles) / s.cupos_totales * 100}%"></div>
@@ -376,36 +625,143 @@
     }
 
     function selectShift(shiftId, isAgotado) {
-        // Deseleccionar anteriores
+        if (!selectedPatient) {
+            Swal.fire("Paciente Requerido", "Por favor, seleccione un paciente en el paso 1 antes de elegir un turno.", "warning");
+            return;
+        }
+
+        const shift = currentShifts.find(s => s.id === shiftId);
+        if (!shift) return;
+
+        // 1. Validación Biológica de Sexo
+        const patientSex = (selectedPatient.sex || selectedPatient.sexo || "").toString().trim().toUpperCase();
+        const requiredSex = (shift.sexo_permitido || shift.sexo || "").toString().trim().toUpperCase();
+        
+        console.log("Validation Sex Check:", {
+            patientSex: patientSex,
+            requiredSex: requiredSex,
+            selectedPatient: selectedPatient,
+            shift: shift
+        });
+
+        if (requiredSex && patientSex && patientSex !== requiredSex) {
+            const sexDesc = requiredSex === 'F' ? 'FEMENINO' : 'MASCULINO';
+            Swal.fire({
+                title: "Restricción de Sexo",
+                text: `El servicio ${shift.service} está restringido únicamente a pacientes de sexo ${sexDesc}.`,
+                icon: "error",
+                confirmButtonText: "Aceptar",
+                customClass: { confirmButton: 'btn btn-danger px-4' },
+                buttonsStyling: false
+            });
+            return;
+        }
+
+        // 2. Validación Biológica de Edad
+        const partsPx = selectedPatient.age.split('-'); // YYYY-MM-DD
+        const dob = new Date(partsPx[0], partsPx[1] - 1, partsPx[2]);
+        const partsShift = shift.fecha.split('-'); // YYYY-MM-DD
+        const shiftDate = new Date(partsShift[0], partsShift[1] - 1, partsShift[2]);
+        
+        let age = shiftDate.getFullYear() - dob.getFullYear();
+        const m = shiftDate.getMonth() - dob.getMonth();
+        if (m < 0 || (m === 0 && shiftDate.getDate() < dob.getDate())) {
+            age--;
+        }
+
+        if (shift.edad_minima !== null && shift.edad_minima !== undefined && shift.edad_minima !== "") {
+            const minAge = parseInt(shift.edad_minima);
+            if (age < minAge) {
+                Swal.fire({
+                    title: "Restricción de Edad",
+                    text: `El servicio ${shift.service} requiere una edad mínima de ${minAge} años. El paciente tiene ${age} años.`,
+                    icon: "error",
+                    confirmButtonText: "Aceptar",
+                    customClass: { confirmButton: 'btn btn-danger px-4' },
+                    buttonsStyling: false
+                });
+                return;
+            }
+        }
+
+        if (shift.edad_maxima !== null && shift.edad_maxima !== undefined && shift.edad_maxima !== "") {
+            const maxAge = parseInt(shift.edad_maxima);
+            if (age > maxAge) {
+                Swal.fire({
+                    title: "Restricción de Edad",
+                    text: `El servicio ${shift.service} permite una edad máxima de ${maxAge} años. El paciente tiene ${age} años.`,
+                    icon: "error",
+                    confirmButtonText: "Aceptar",
+                    customClass: { confirmButton: 'btn btn-danger px-4' },
+                    buttonsStyling: false
+                });
+                return;
+            }
+        }
+
+        // Deseleccionar anteriores y resaltar actual
         document.querySelectorAll(".shift-card").forEach(card => {
             card.classList.remove("border-primary", "bg-primary", "bg-opacity-10");
         });
-
-        if (isAgotado) {
-            document.getElementById("chk-adicional").checked = true;
-            Toast.fire({
-                icon: 'warning',
-                title: 'Agenda llena: Se requiere autorización de Cupo Adicional.'
-            });
-        } else {
-            document.getElementById("chk-adicional").checked = false;
-        }
-
         const selectedCard = document.getElementById(`shift-${shiftId}`);
         if (selectedCard) {
             selectedCard.classList.add("border-primary", "bg-primary", "bg-opacity-10");
         }
 
         selectedShiftId = shiftId;
-        checkBookingOptionsVisible();
-    }
 
-    function checkBookingOptionsVisible() {
-        if (selectedPatient && selectedShiftId) {
-            document.getElementById("booking-options-card").style.display = "block";
+        // Rellenar datos del modal
+        document.getElementById("modal-px-name").innerText = selectedPatient.full_name;
+        document.getElementById("modal-service-name").innerText = shift.service;
+        document.getElementById("modal-prof-name").innerText = shift.professional;
+
+        const daysOfWeek = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+        const parts = shift.fecha.split('-');
+        const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
+        const dayName = daysOfWeek[dateObj.getDay()];
+        document.getElementById("modal-shift-time").innerText = `${dayName} ${shift.fecha} | ${shift.time}`;
+
+        // Lógica condicional de visibilidad y activación del Cupo Adicional
+        const chkAdicional = document.getElementById("chk-adicional");
+        const adicionalContainer = document.getElementById("adicional-container");
+        const requiresAdicional = (isAgotado || isOutsideSchedule);
+
+        if (requiresAdicional) {
+            if (hasAdicionalPermission) {
+                adicionalContainer.style.display = "block";
+                chkAdicional.checked = true;
+                chkAdicional.disabled = false;
+            } else {
+                adicionalContainer.style.display = "none";
+                chkAdicional.checked = false;
+                chkAdicional.disabled = true;
+                
+                // Si requiere adicional pero no tiene permiso, bloquear selección
+                Swal.fire({
+                    title: "Acceso Denegado",
+                    text: isAgotado ? "La agenda está llena y usted no cuenta con permisos para registrar cupos adicionales." 
+                                    : "Se encuentra fuera del horario de entrega de citas y no cuenta con permisos de cupos adicionales.",
+                    icon: "error",
+                    confirmButtonText: "Aceptar",
+                    customClass: { confirmButton: 'btn btn-danger px-4' },
+                    buttonsStyling: false
+                });
+                return;
+            }
         } else {
-            document.getElementById("booking-options-card").style.display = "none";
+            adicionalContainer.style.display = "none";
+            chkAdicional.checked = false;
+            chkAdicional.disabled = true;
         }
+
+        // Aplicar filtros de financiamiento con el flag de si el servicio es exonerable o no
+        const isExonerable = (shift.exonerable === "SI");
+        applyFinancingFilters(currentPatientActiveSIS, currentPatientActiveConvenios, isExonerable);
+
+        // Mostrar el modal
+        const modalEl = document.getElementById('confirmBookingModal');
+        const modal = new bootstrap.Modal(modalEl);
+        modal.show();
     }
 
     function bookSelectedShift() {
@@ -446,7 +802,14 @@
         }
         body.append("operator_id", "1"); // demo admin
         body.append("is_adicional", document.getElementById("chk-adicional").checked);
-        body.append("es_web", document.getElementById("chk-web").checked);
+        body.append("es_web", "false"); // Retirado de este release
+
+        // Ocultar modal de confirmación antes de mostrar el Swal loader
+        const modalEl = document.getElementById('confirmBookingModal');
+        const modalInstance = bootstrap.Modal.getInstance(modalEl);
+        if (modalInstance) {
+            modalInstance.hide();
+        }
 
         Swal.fire({
             title: "Procesando Reserva",
@@ -500,12 +863,12 @@
                     document.getElementById("px-details").style.display = "none";
                     selectedPatient = null;
                     selectedShiftId = null;
-                    document.getElementById("booking-options-card").style.display = "none";
                     loadShifts();
                 });
             }
         })
         .catch(err => {
+            Swal.close();
             Swal.fire({
                 title: "Reserva Denegada",
                 text: err.message,

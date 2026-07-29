@@ -4,93 +4,195 @@
 {% block header_title %}Seguimiento de Historias Clínicas Físicas{% endblock %}
 
 {% block content %}
-<div class="row g-4">
-    <!-- Panel Izquierdo: Lista de Historias Clínicas fuera de Archivo -->
-    <div class="col-lg-8">
-        <div class="card border-0 bg-white p-4 h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-clock-rotate-left text-warning"></i> Expedientes Clínicos Activos (Fuera)</h5>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadMovements();">
-                    <i class="fa-solid fa-rotate"></i> Actualizar
-                </button>
+<!-- Menú de Navegación por Pestañas (Tabs) -->
+<ul class="nav nav-pills mb-4" id="archive-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active font-weight-bold px-4 py-2 me-2" id="loans-tab" data-bs-toggle="pill" data-bs-target="#loans-pane" type="button" role="tab" aria-controls="loans-pane" aria-selected="true" style="border-radius: 10px;">
+            <i class="fa-solid fa-folder-open me-2"></i>Gestión de Préstamos
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link font-weight-bold px-4 py-2" id="tracking-tab" data-bs-toggle="pill" data-bs-target="#tracking-pane" type="button" role="tab" aria-controls="tracking-pane" aria-selected="false" style="border-radius: 10px;">
+            <i class="fa-solid fa-magnifying-glass-location me-2"></i>Consulta y Ubicación de Historias
+        </button>
+    </li>
+</ul>
+
+<div class="tab-content" id="archive-tabs-content">
+    <!-- Pestaña 1: Gestión de Préstamos -->
+    <div class="tab-pane fade show active" id="loans-pane" role="tabpanel" aria-labelledby="loans-tab">
+        <div class="row g-4">
+            <!-- Panel Izquierdo: Lista de Historias Clínicas fuera de Archivo -->
+            <div class="col-lg-8">
+                <div class="card border-0 bg-white p-4 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="font-weight-bold text-dark mb-0"><i class="fa-solid fa-clock-rotate-left text-warning"></i> Expedientes Clínicos Activos (Fuera)</h5>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-danger font-weight-bold" onclick="printPendingHistories();" style="border-radius: 8px;">
+                                <i class="fa-solid fa-print"></i> Reporte Pendientes
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadMovements();" style="border-radius: 8px;">
+                                <i class="fa-solid fa-rotate"></i> Actualizar
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>N° Historia</th>
+                                    <th>Asegurado</th>
+                                    <th>Destino</th>
+                                    <th>Fecha de Salida</th>
+                                    <th>Entregado A</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="movements-tbody">
+                                <!-- Cargado dinámicamente -->
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-4">Cargando movimientos...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
-            
-            <div class="table-responsive">
-                <table class="table table-hover align-middle">
-                    <thead class="table-light">
-                        <tr>
-                            <th>N° Historia</th>
-                            <th>Asegurado</th>
-                            <th>Destino</th>
-                            <th>Fecha de Salida</th>
-                            <th>Entregado A</th>
-                            <th>Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="movements-tbody">
-                        <!-- Cargado dinámicamente -->
-                        <tr>
-                            <td colspan="6" class="text-center text-muted py-4">Cargando movimientos...</td>
-                        </tr>
-                    </tbody>
-                </table>
+
+            <!-- Panel Derecho: Registrar Salida Física (Préstamo) -->
+            <div class="col-lg-4">
+                <div class="card border-0 bg-white p-4 h-100">
+                    <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-share-from-square text-primary"></i> Registrar Salida (Préstamo)</h5>
+                    
+                    <form id="checkout-form" onsubmit="event.preventDefault(); submitCheckout();">
+                        <!-- Autocomplete Asegurado -->
+                        <div class="mb-3 position-relative">
+                            <label class="form-label">Buscar Paciente</label>
+                            <input type="text" id="chk-px-search" class="form-control" placeholder="DNI o Nombres..." autocomplete="off" required>
+                            <input type="hidden" id="chk-patient-id" name="patient_id">
+                            <div id="chk-px-autocomplete" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 200px; overflow-y: auto;"></div>
+                        </div>
+
+                        <div id="checkout-fields" style="display: none;">
+                            <!-- Área de Destino -->
+                            <div class="mb-3">
+                                <label class="form-label">Destino Principal</label>
+                                <select name="destino" id="chk-destino" class="form-select" required>
+                                    <option value="SERVICIO">CONSULTORIO / SERVICIO</option>
+                                    <option value="HOSPITALIZACION">HOSPITALIZACION</option>
+                                    <option value="CALIDAD">AUDITORIA DE CALIDAD</option>
+                                    <option value="OTRO">OTRO DEPARTAMENTO</option>
+                                </select>
+                            </div>
+
+                            <!-- Detalle de Destino -->
+                            <div class="mb-3">
+                                <label class="form-label">Especificar Destino / Consultorio</label>
+                                <input type="text" name="detalle_destino" class="form-control" placeholder="Ejem: Consultorio de Medicina 3" required>
+                            </div>
+
+                            <!-- Nombre del que recibe en destino -->
+                            <div class="mb-3">
+                                <label class="form-label">Nombre del Responsable que Recibe</label>
+                                <input type="text" name="responsable_recepcion" class="form-control" placeholder="Ejem: Enf. Rosa Meléndez" required>
+                            </div>
+
+                            <!-- Observaciones -->
+                            <div class="mb-3">
+                                <label class="form-label">Observaciones Adicionales</label>
+                                <textarea name="observaciones" class="form-control" rows="2" placeholder="Ejem: Préstamo regular..."></textarea>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary w-100 py-2">
+                                <i class="fa-solid fa-paper-plane"></i> Procesar Salida
+                            </button>
+                        </div>
+                        
+                        <div id="checkout-px-empty-msg" class="text-center py-4 text-muted bg-light rounded-3">
+                            <small>Seleccione un paciente para habilitar el formulario de préstamo.</small>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- Panel Derecho: Registrar Salida Física (Préstamo) -->
-    <div class="col-lg-4">
-        <div class="card border-0 bg-white p-4 h-100">
-            <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-share-from-square text-primary"></i> Registrar Salida (Préstamo)</h5>
-            
-            <form id="checkout-form" onsubmit="event.preventDefault(); submitCheckout();">
-                <!-- Autocomplete Asegurado -->
-                <div class="mb-3 position-relative">
-                    <label class="form-label">Buscar Paciente</label>
-                    <input type="text" id="chk-px-search" class="form-control" placeholder="DNI o Nombres..." autocomplete="off" required>
-                    <input type="hidden" id="chk-patient-id" name="patient_id">
-                    <div id="chk-px-autocomplete" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 200px; overflow-y: auto;"></div>
+    <!-- Pestaña 2: Consulta de Historias y Ubicación Actual -->
+    <div class="tab-pane fade" id="tracking-pane" role="tabpanel" aria-labelledby="tracking-tab">
+        <div class="row g-4">
+            <!-- Panel Izquierdo: Búsqueda y Ubicación Actual -->
+            <div class="col-lg-5">
+                <div class="card border-0 bg-white p-4 h-100">
+                    <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-magnifying-glass text-primary"></i> Consultar Ubicación de Historia</h5>
+                    
+                    <!-- Input de búsqueda -->
+                    <div class="mb-4 position-relative">
+                        <label class="form-label font-weight-bold text-secondary">Buscar Paciente / N° Historia</label>
+                        <input type="text" id="track-px-search" class="form-control" placeholder="Escriba N° HCL, DNI o Nombres..." autocomplete="off">
+                        <div id="track-px-autocomplete" class="list-group mt-1 shadow" style="display: none; position: absolute; z-index: 1050; width: 100%; max-height: 200px; overflow-y: auto;"></div>
+                    </div>
+
+                    <!-- Ficha de Ubicación Actual -->
+                    <div id="track-location-card" style="display: none;">
+                        <h6 class="font-weight-bold text-dark border-bottom pb-2 mb-3">Expediente Clínico Seleccionado</h6>
+                        
+                        <div class="p-3 bg-light rounded-3 mb-3">
+                            <h6 class="font-weight-bold text-dark mb-1" id="lbl-track-px-name"></h6>
+                            <span class="text-muted small">
+                                <i class="fa-solid fa-folder me-1"></i> HCL: <strong id="lbl-track-px-hcl" class="text-dark"></strong> &nbsp;|&nbsp;
+                                <i class="fa-solid fa-id-card me-1"></i> DNI: <strong id="lbl-track-px-dni" class="text-dark"></strong>
+                            </span>
+                        </div>
+
+                        <div class="p-3 border rounded-3 text-center mb-3" id="track-status-box">
+                            <span class="small text-secondary d-block mb-1">Estado de Disponibilidad Física</span>
+                            <span class="badge px-3 py-2 font-weight-bold" id="lbl-track-status" style="font-size: 0.95rem;"></span>
+                        </div>
+
+                        <div id="track-location-details" class="p-3 bg-light rounded-3" style="display: none;">
+                            <h6 class="font-weight-bold text-dark mb-2 small text-uppercase text-secondary" style="font-size: 0.75rem;">Detalles del Préstamo Activo</h6>
+                            <div class="mb-2 small"><strong>Destino:</strong> <span id="lbl-track-destino"></span></div>
+                            <div class="mb-2 small"><strong>Especificación:</strong> <span id="lbl-track-detalle-destino"></span></div>
+                            <div class="mb-2 small"><strong>Responsable en Destino:</strong> <span id="lbl-track-receptor"></span></div>
+                            <div class="mb-2 small"><strong>Fecha de Salida:</strong> <span id="lbl-track-salida"></span></div>
+                            <div class="mb-2 small"><strong>Entregado por:</strong> <span id="lbl-track-entregador"></span></div>
+                            <div class="mb-0 small"><strong>Observaciones:</strong> <span id="lbl-track-observaciones" class="text-muted" style="font-style: italic;"></span></div>
+                        </div>
+                    </div>
+
+                    <div id="track-px-empty-msg" class="text-center py-5 text-muted bg-light rounded-3 my-auto">
+                        <i class="fa-solid fa-search fa-3x mb-3 text-black-50" style="opacity: 0.3;"></i>
+                        <p class="mb-0 small">Busque y seleccione un paciente para conocer la ubicación actual de su expediente y su historial de préstamos.</p>
+                    </div>
                 </div>
+            </div>
 
-                <div id="checkout-fields" style="display: none;">
-                    <!-- Área de Destino -->
-                    <div class="mb-3">
-                        <label class="form-label">Destino Principal</label>
-                        <select name="destino" id="chk-destino" class="form-select" required>
-                            <option value="SERVICIO">CONSULTORIO / SERVICIO</option>
-                            <option value="HOSPITALIZACION">HOSPITALIZACION</option>
-                            <option value="CALIDAD">AUDITORIA DE CALIDAD</option>
-                            <option value="OTRO">OTRO DEPARTAMENTO</option>
-                        </select>
+            <!-- Panel Derecho: Historial de Movimientos -->
+            <div class="col-lg-7">
+                <div class="card border-0 bg-white p-4 h-100">
+                    <h5 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-clock-rotate-left text-secondary"></i> Historial Completo de Movimientos</h5>
+                    
+                    <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                        <table class="table table-hover align-middle" style="font-size: 0.85rem;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th>Acción / Destino</th>
+                                    <th>Fecha Salida</th>
+                                    <th>Fecha Retorno</th>
+                                    <th>Receptor / Operador</th>
+                                    <th>Observaciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="track-history-tbody">
+                                <tr>
+                                    <td colspan="5" class="text-center text-muted py-4">Seleccione un paciente para cargar su historial.</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
-
-                    <!-- Detalle de Destino -->
-                    <div class="mb-3">
-                        <label class="form-label">Especificar Destino / Consultorio</label>
-                        <input type="text" name="detalle_destino" class="form-control" placeholder="Ejem: Consultorio de Medicina 3" required>
-                    </div>
-
-                    <!-- Nombre del que recibe en destino -->
-                    <div class="mb-3">
-                        <label class="form-label">Nombre del Responsable que Recibe</label>
-                        <input type="text" name="responsable_recepcion" class="form-control" placeholder="Ejem: Enf. Rosa Meléndez" required>
-                    </div>
-
-                    <!-- Observaciones -->
-                    <div class="mb-3">
-                        <label class="form-label">Observaciones Adicionales</label>
-                        <textarea name="observaciones" class="form-control" rows="2" placeholder="Ejem: Préstamo regular..."></textarea>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100 py-2">
-                        <i class="fa-solid fa-paper-plane"></i> Procesar Salida
-                    </button>
                 </div>
-                
-                <div id="checkout-px-empty-msg" class="text-center py-4 text-muted bg-light rounded-3">
-                    <small>Seleccione un paciente para habilitar el formulario de préstamo.</small>
-                </div>
-            </form>
+            </div>
         </div>
     </div>
 </div>
@@ -270,6 +372,165 @@
                         Swal.fire("Error", data.detail || "No se pudo registrar el retorno.", "error");
                     }
                 });
+            }
+        });
+    }
+
+    // Autocomplete Consulta / Ubicación (Pestaña 2)
+    const trackSearch = document.getElementById("track-px-search");
+    const trackAutocomplete = document.getElementById("track-px-autocomplete");
+
+    trackSearch.addEventListener("input", function() {
+        const query = this.value.trim();
+        if (query.length < 3) {
+            trackAutocomplete.style.display = "none";
+            return;
+        }
+
+        fetch(`/patients/search?q=${encodeURIComponent(query)}`)
+            .then(res => res.json())
+            .then(data => {
+                trackAutocomplete.innerHTML = "";
+                if (data.length === 0) {
+                    trackAutocomplete.style.display = "none";
+                    return;
+                }
+
+                data.forEach(p => {
+                    const item = document.createElement("button");
+                    item.type = "button";
+                    item.className = "list-group-item list-group-item-action border-0 py-3";
+                    item.innerHTML = `
+                        <strong>${p.full_name}</strong> <br>
+                        <small class="text-muted">HCL: ${p.hcl} | DNI: ${p.document}</small>
+                    `;
+                    item.addEventListener("click", () => selectTrackPatient(p));
+                    trackAutocomplete.appendChild(item);
+                });
+                trackAutocomplete.style.display = "block";
+            });
+    });
+
+    document.addEventListener("click", function(e) {
+        if (!trackSearch.contains(e.target) && !trackAutocomplete.contains(e.target)) {
+            trackAutocomplete.style.display = "none";
+        }
+    });
+
+    function selectTrackPatient(p) {
+        trackSearch.value = `${p.hcl} - ${p.full_name}`;
+        trackAutocomplete.style.display = "none";
+        
+        document.getElementById("track-px-empty-msg").style.display = "none";
+        document.getElementById("track-location-card").style.display = "block";
+
+        document.getElementById("lbl-track-px-name").innerText = p.full_name;
+        document.getElementById("lbl-track-px-hcl").innerText = p.hcl;
+        document.getElementById("lbl-track-px-dni").innerText = p.document;
+
+        loadPatientHistoryTracking(p.id);
+    }
+
+    function loadPatientHistoryTracking(patientId) {
+        const statusBox = document.getElementById("track-status-box");
+        const statusLbl = document.getElementById("lbl-track-status");
+        const detailsDiv = document.getElementById("track-location-details");
+        const historyTbody = document.getElementById("track-history-tbody");
+
+        historyTbody.innerHTML = `<tr><td colspan="5" class="text-center py-4"><div class="spinner-border text-primary spinner-border-sm" role="status"></div></td></tr>`;
+
+        fetch(`/archive/patient/${patientId}/history-tracking`)
+            .then(res => res.json())
+            .then(data => {
+                // 1. Mostrar Ubicación Actual
+                const curr = data.current_location;
+                statusBox.className = "p-3 border rounded-3 text-center mb-3 ";
+                if (curr.is_out) {
+                    statusBox.classList.add("border-warning", "bg-warning", "bg-opacity-10", "text-warning");
+                    statusLbl.innerText = "FUERA DE ARCHIVO";
+                    statusLbl.className = "badge bg-warning p-2";
+
+                    detailsDiv.style.display = "block";
+                    document.getElementById("lbl-track-destino").innerText = curr.destino;
+                    document.getElementById("lbl-track-detalle-destino").innerText = curr.detalle_destino || "N/A";
+                    document.getElementById("lbl-track-receptor").innerText = curr.responsable_recepcion || "N/A";
+                    document.getElementById("lbl-track-salida").innerText = curr.fecha_salida;
+                    document.getElementById("lbl-track-entregador").innerText = curr.entregado_por || "N/A";
+                    document.getElementById("lbl-track-observaciones").innerText = curr.observaciones || "Sin observaciones.";
+                } else {
+                    statusBox.classList.add("border-success", "bg-success", "bg-opacity-10", "text-success");
+                    statusLbl.innerText = "DISPONIBLE EN ARCHIVO";
+                    statusLbl.className = "badge bg-success p-2";
+                    detailsDiv.style.display = "none";
+                }
+
+                // 2. Cargar historial de movimientos
+                historyTbody.innerHTML = "";
+                if (data.history.length === 0) {
+                    historyTbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">Este expediente clínico físico no registra ningún movimiento de préstamo.</td></tr>`;
+                    return;
+                }
+
+                data.history.forEach(m => {
+                    const tr = document.createElement("tr");
+                    
+                    let actionBadge = "";
+                    if (m.fecha_retorno) {
+                        actionBadge = `<span class="badge bg-success bg-opacity-10 text-success"><i class="fa-solid fa-box-arrow-in-down me-1"></i> RETORNADO</span>`;
+                    } else {
+                        actionBadge = `<span class="badge bg-warning bg-opacity-10 text-warning"><i class="fa-solid fa-share-from-square me-1"></i> PRESTADO</span>`;
+                    }
+
+                    tr.innerHTML = `
+                        <td>
+                            ${actionBadge}<br>
+                            <strong class="text-dark">${m.destino}</strong> <span class="text-muted font-monospace small">(${m.detalle_destino || ''})</span>
+                        </td>
+                        <td>${m.fecha_salida}</td>
+                        <td>${m.fecha_retorno || '<span class="text-danger small font-weight-bold"><i class="fa-regular fa-clock me-1"></i>Pendiente</span>'}</td>
+                        <td>
+                            <small class="d-block text-dark"><strong>Receptor:</strong> ${m.responsable_recepcion || 'N/A'}</small>
+                            <small class="d-block text-muted"><strong>Entregó:</strong> ${m.entregado_por}</small>
+                            ${m.recibido_retorno_por ? `<small class="d-block text-muted"><strong>Recibió:</strong> ${m.recibido_retorno_por}</small>` : ''}
+                        </td>
+                        <td><small class="text-muted text-wrap d-block" style="max-width: 150px;">${m.observaciones || ''}</small></td>
+                    `;
+                    historyTbody.appendChild(tr);
+                });
+            })
+            .catch(err => {
+                console.error("Error al cargar historial del paciente:", err);
+                historyTbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-4">Error al cargar datos. Reintente nuevamente.</td></tr>`;
+            });
+    }
+
+    // IMPRESION DE EXPEDIENTES PENDIENTES DE ENTREGA
+    function printPendingHistories() {
+        const today = new Date().toLocaleDateString('sv-SE'); // Formato YYYY-MM-DD local
+        Swal.fire({
+            title: "Reporte de Historias Pendientes",
+            html: `
+                <p class="text-muted small">Seleccione la fecha de las citas para generar el reporte de historias clínicas físicas que aún no fueron entregadas a consultorio.</p>
+                <input type="date" id="print-pending-date" class="form-control mx-auto" style="max-width: 250px;" value="${today}">
+            `,
+            showCancelButton: true,
+            confirmButtonText: "Descargar PDF",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-primary px-4 me-2',
+                cancelButton: 'btn btn-outline-secondary px-4'
+            },
+            buttonsStyling: false,
+            preConfirm: () => {
+                const dateVal = document.getElementById("print-pending-date").value;
+                if (!dateVal) {
+                    Swal.showValidationMessage("Debe ingresar una fecha válida.");
+                }
+                return dateVal;
+            }
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.open(`/reports/pending-histories/download?fecha=${result.value}`, '_blank');
             }
         });
     }

@@ -87,6 +87,11 @@
                                 </td>
                                 <td>
                                     <span class="badge bg-light text-dark px-2 py-1" style="font-weight: 600;">{{ item.especialidad_procesada }}</span>
+                                    {% if item.appointment_info %}
+                                        <div class="small text-success mt-1" style="font-size: 0.8rem; font-weight: 500;">
+                                            <i class="fa-solid fa-calendar-check text-success me-1"></i> Citado a: <strong>{{ item.appointment_info.servicio }}</strong>
+                                        </div>
+                                    {% endif %}
                                     {% if item.observaciones_procesadas %}
                                         <div class="small text-muted mt-1" style="max-width: 220px; font-size: 0.8rem; font-style: italic;">
                                             <i class="fa-solid fa-comment-dots text-primary me-1"></i> {{ item.observaciones_procesadas }}
@@ -192,24 +197,52 @@
                         <small class="text-muted d-block mt-1">El servicio original de la referencia no tiene agendas o no está disponible en la base de datos. Seleccione una especialidad activa para asociar.</small>
                     </div>
 
-                    <h6 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-calendar-check text-primary"></i> Programar Turno de Primera Atención (Opcional)</h6>
-                    <div class="mb-3">
-                        <label class="form-label">Seleccione una Agenda Médica Disponible</label>
-                        <select id="proc-id-turno" name="id_turno" class="form-select" onchange="onTurnoChanged();" style="border-radius: 8px;">
-                            <option value="">-- Primero seleccione una especialidad --</option>
-                        </select>
-                        <small class="text-muted">Si selecciona un turno, la cita se programará automáticamente en el primer cupo disponible.</small>
+                    <!-- Información de Cita Ya Programada (Lectura) -->
+                    <div id="already-cited-container" style="display: none;" class="p-3 border border-success border-opacity-25 rounded-3 bg-success bg-opacity-10 mb-3 text-dark">
+                        <h6 class="font-weight-bold text-success mb-3"><i class="fa-solid fa-circle-check"></i> Paciente ya cuenta con una cita programada</h6>
+                        <div class="row g-3" style="font-size: 0.9rem;">
+                            <div class="col-md-6">
+                                <strong>Servicio Citado:</strong> <span id="lbl-cited-service" class="fw-bold text-success"></span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>Médico:</strong> <span id="lbl-cited-medico"></span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>Fecha / Hora:</strong> <span id="lbl-cited-datetime"></span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>Número de Cupo:</strong> <span id="lbl-cited-cupo" class="badge bg-success"></span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>Número de Referencia:</strong> <span id="lbl-cited-ref-num"></span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>EESS Origen:</strong> <span id="lbl-cited-ref-eess"></span>
+                            </div>
+                        </div>
                     </div>
 
-                    <div id="turno-details-container" style="display: none;" class="p-3 border rounded-3 bg-light bg-opacity-50 mb-3">
-                        <div class="d-flex justify-content-between mb-2">
-                            <strong>Médico Profesional:</strong> <span id="lbl-turno-medico"></span>
+                    <!-- Formulario de Agendamiento -->
+                    <div id="scheduling-form-group">
+                        <h6 class="font-weight-bold text-dark mb-3"><i class="fa-solid fa-calendar-check text-primary"></i> Programar Turno de Primera Atención (Opcional)</h6>
+                        <div class="mb-3">
+                            <label class="form-label">Seleccione una Agenda Médica Disponible</label>
+                            <select id="proc-id-turno" name="id_turno" class="form-select" onchange="onTurnoChanged();" style="border-radius: 8px;">
+                                <option value="">-- Primero seleccione una especialidad --</option>
+                            </select>
+                            <small class="text-muted">Si selecciona un turno, la cita se programará automáticamente en el primer cupo disponible.</small>
                         </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <strong>Fecha / Horario:</strong> <span id="lbl-turno-fecha"></span>
-                        </div>
-                        <div class="d-flex justify-content-between text-success">
-                            <strong>Cupos Disponibles:</strong> <span id="lbl-turno-cupos" class="font-weight-bold"></span>
+
+                        <div id="turno-details-container" style="display: none;" class="p-3 border rounded-3 bg-light bg-opacity-50 mb-3">
+                            <div class="d-flex justify-content-between mb-2">
+                                <strong>Médico Profesional:</strong> <span id="lbl-turno-medico"></span>
+                            </div>
+                            <div class="d-flex justify-content-between mb-2">
+                                <strong>Fecha / Horario:</strong> <span id="lbl-turno-fecha"></span>
+                            </div>
+                            <div class="d-flex justify-content-between text-success">
+                                <strong>Cupos Disponibles:</strong> <span id="lbl-turno-cupos" class="font-weight-bold"></span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -245,6 +278,31 @@
     function openProcessModal(item) {
         activeReferenceData = item;
         document.getElementById("proc-nroreferencia").value = item.nroreferencia;
+        
+        // Mostrar u ocultar controles si el paciente ya fue citado
+        const citedContainer = document.getElementById("already-cited-container");
+        const schedulingGroup = document.getElementById("scheduling-form-group");
+        const changeServiceBtn = document.getElementById("btn-change-service");
+        const submitBtn = document.getElementById("btn-submit-process");
+
+        if (item.appointment_info) {
+            citedContainer.style.display = "block";
+            schedulingGroup.style.display = "none";
+            changeServiceBtn.style.display = "none";
+            submitBtn.style.display = "none";
+
+            document.getElementById("lbl-cited-service").innerText = item.appointment_info.servicio;
+            document.getElementById("lbl-cited-medico").innerText = item.appointment_info.profesional;
+            document.getElementById("lbl-cited-datetime").innerText = `${item.appointment_info.fecha} ${item.appointment_info.hora}`;
+            document.getElementById("lbl-cited-cupo").innerText = item.appointment_info.cupo;
+            document.getElementById("lbl-cited-ref-num").innerText = item.nroreferencia;
+            document.getElementById("lbl-cited-ref-eess").innerText = `${item.nombestorigen} (Código: ${item.codunico})`;
+        } else {
+            citedContainer.style.display = "none";
+            schedulingGroup.style.display = "block";
+            changeServiceBtn.style.display = "inline";
+            submitBtn.style.display = "inline-block";
+        }
         
         document.getElementById("lbl-proc-paciente").innerText = item.nomcomppac;
         document.getElementById("lbl-proc-documento").innerText = `${item.idsexo} | Doc: ${item.numdoc}`;

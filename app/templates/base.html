@@ -50,6 +50,44 @@
             justify-content: space-between;
             transition: all 0.3s ease;
             box-shadow: 4px 0 10px rgba(0, 0, 0, 0.1);
+            flex-shrink: 0;
+            height: 100vh;
+            overflow-y: auto;
+        }
+
+        /* Responsive sidebar & collapsed states */
+        @media (min-width: 992px) {
+            .sidebar.collapsed {
+                margin-left: -280px;
+            }
+        }
+
+        @media (max-width: 991.98px) {
+            .sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                z-index: 1040;
+                height: 100vh;
+                margin-left: -280px;
+            }
+            .sidebar.show {
+                margin-left: 0;
+            }
+            .sidebar-overlay {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100vw;
+                height: 100vh;
+                background-color: rgba(0, 0, 0, 0.4);
+                z-index: 1030;
+                transition: all 0.3s ease;
+            }
+            .sidebar-overlay.show {
+                display: block;
+            }
         }
 
         .sidebar-brand {
@@ -203,6 +241,31 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
         }
+
+        /* Autocomplete Styling */
+        .autocomplete-suggestions {
+            background: white;
+            border: 1px solid #dee2e6;
+            border-radius: 10px;
+            margin-top: 4px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+        }
+        .autocomplete-suggestion-item {
+            cursor: pointer;
+            padding: 10px 15px;
+            font-size: 14px;
+            color: #475569;
+            border-bottom: 1px solid #f1f5f9;
+            transition: all 0.15s ease;
+        }
+        .autocomplete-suggestion-item:last-child {
+            border-bottom: none;
+        }
+        .autocomplete-suggestion-item:hover, .autocomplete-suggestion-item.active {
+            background-color: #f8fafc;
+            color: var(--primary-color);
+            padding-left: 18px;
+        }
     </style>
     {% block extra_css %}{% endblock %}
 </head>
@@ -217,37 +280,52 @@
                     <span>SISCITAS HQ</span>
                 </div>
                 <ul class="sidebar-menu">
+                    {% set user_perms = request.session.get('permissions', []) %}
+                    
                     <li class="sidebar-item">
                         <a href="/web/dashboard" class="sidebar-link {% if active_menu == 'dashboard' %}active{% endif %}">
                             <i class="fa-solid fa-chart-line"></i>
                             <span>Dashboard</span>
                         </a>
                     </li>
+                    
+                    {% if 'registrar_citas' in user_perms or 'aprobar_referencias' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admission" class="sidebar-link {% if active_menu == 'admission' %}active{% endif %}">
                             <i class="fa-solid fa-id-card"></i>
                             <span>Admisión / Asegurados</span>
                         </a>
                     </li>
+                    {% endif %}
+                    
+                    {% if 'registrar_citas' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/booking" class="sidebar-link {% if active_menu == 'booking' %}active{% endif %}">
                             <i class="fa-solid fa-calendar-check"></i>
                             <span>Programar Citas</span>
                         </a>
                     </li>
+                    {% endif %}
+                    
+                    {% if 'ver_citas' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/citas" class="sidebar-link {% if active_menu == 'citas' %}active{% endif %}">
                             <i class="fa-solid fa-clipboard-list"></i>
                             <span>Citas Programadas</span>
                         </a>
                     </li>
+                    {% endif %}
+                    
+                    {% if 'ver_citas' in user_perms or 'gestionar_archivo_prestamos' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/archive" class="sidebar-link {% if active_menu == 'archive' %}active{% endif %}">
                             <i class="fa-solid fa-folder-open"></i>
                             <span>Archivo (Historias)</span>
                         </a>
                     </li>
-                    {% if 'gestionar_convenios' in request.session.get('permissions', []) %}
+                    {% endif %}
+                    
+                    {% if 'gestionar_configuracion' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/financiadores" class="sidebar-link {% if active_menu == 'financiadores' %}active{% endif %}">
                             <i class="fa-solid fa-handshake"></i>
@@ -256,13 +334,16 @@
                     </li>
                     {% endif %}
                     
-                    {% if 'gestionar_usuarios' in request.session.get('permissions', []) %}
+                    {% if 'gestionar_usuarios_sistema' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/users" class="sidebar-link {% if active_menu == 'users' %}active{% endif %}">
                             <i class="fa-solid fa-users-gear"></i>
                             <span>Usuarios y Roles</span>
                         </a>
                     </li>
+                    {% endif %}
+                    
+                    {% if 'gestionar_personal_servicios' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/profesionales" class="sidebar-link {% if active_menu == 'profesionales' %}active{% endif %}">
                             <i class="fa-solid fa-user-doctor"></i>
@@ -275,6 +356,9 @@
                             <span>Asignación Médica</span>
                         </a>
                     </li>
+                    {% endif %}
+                    
+                    {% if 'gestionar_configuracion' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/parameters" class="sidebar-link {% if active_menu == 'parameters' %}active{% endif %}">
                             <i class="fa-solid fa-sliders"></i>
@@ -283,7 +367,7 @@
                     </li>
                     {% endif %}
                     
-                    {% if 'gestionar_programacion_medica' in request.session.get('permissions', []) %}
+                    {% if 'gestionar_agenda_turnos' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/turnos" class="sidebar-link {% if active_menu == 'turnos' %}active{% endif %}">
                             <i class="fa-solid fa-calendar-days"></i>
@@ -292,7 +376,7 @@
                     </li>
                     {% endif %}
                     
-                    {% if 'aprobar_primera_atencion' in request.session.get('permissions', []) %}
+                    {% if 'aprobar_referencias' in user_perms %}
                     <li class="sidebar-item">
                         <a href="/web/admin/referencias" class="sidebar-link {% if active_menu == 'referencias' %}active{% endif %}">
                             <i class="fa-solid fa-file-medical"></i>
@@ -313,7 +397,10 @@
         <main class="content-area">
             <!-- Header -->
             <header class="main-header">
-                <div class="page-title-container">
+                <div class="d-flex align-items-center gap-3">
+                    <button class="btn btn-outline-secondary border-0 p-2" id="sidebarToggle" type="button" aria-label="Colapsar Menú">
+                        <i class="fa-solid fa-bars fa-lg text-dark"></i>
+                    </button>
                     <h4 class="mb-0 font-weight-bold text-dark">{% block header_title %}Panel Principal{% endblock %}</h4>
                 </div>
                 <div class="user-profile">
@@ -384,6 +471,136 @@
             const aboutModal = new bootstrap.Modal(document.getElementById('aboutModal'));
             aboutModal.show();
         }
+
+        function initAutocomplete(selectId, placeholderText) {
+            const selectEl = document.getElementById(selectId);
+            if (!selectEl) return;
+
+            // Evitar doble inicialización
+            if (selectEl.dataset.autocompleteInitialized) return;
+            selectEl.dataset.autocompleteInitialized = 'true';
+
+            // Crear div contenedor
+            const wrapper = document.createElement('div');
+            wrapper.className = 'autocomplete-wrapper position-relative';
+            selectEl.parentNode.insertBefore(wrapper, selectEl);
+            wrapper.appendChild(selectEl);
+
+            // Ocultar select original
+            selectEl.style.display = 'none';
+
+            // Crear input de búsqueda
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'form-control autocomplete-input';
+            input.placeholder = placeholderText || 'Buscar...';
+            input.autocomplete = 'off';
+            wrapper.appendChild(input);
+
+            // Crear contenedor de sugerencias
+            const suggestions = document.createElement('div');
+            suggestions.className = 'autocomplete-suggestions list-group position-absolute w-100';
+            suggestions.style.zIndex = '1050';
+            suggestions.style.maxHeight = '250px';
+            suggestions.style.overflowY = 'auto';
+            suggestions.style.display = 'none';
+            wrapper.appendChild(suggestions);
+
+            // Establecer valor inicial del input
+            if (selectEl.selectedIndex >= 0 && selectEl.value) {
+                input.value = selectEl.options[selectEl.selectedIndex].text;
+            }
+
+            // Eventos del input
+            input.addEventListener('focus', () => {
+                showSuggestions();
+            });
+
+            input.addEventListener('input', () => {
+                showSuggestions();
+            });
+
+            // Cerrar al hacer click fuera o limpiar
+            document.addEventListener('click', (e) => {
+                if (!wrapper.contains(e.target)) {
+                    suggestions.style.display = 'none';
+                    if (input.value.trim() === '') {
+                        if (selectEl.value !== '') {
+                            selectEl.value = '';
+                            selectEl.dispatchEvent(new Event('change'));
+                        }
+                    } else if (selectEl.selectedIndex >= 0 && selectEl.value) {
+                        input.value = selectEl.options[selectEl.selectedIndex].text;
+                    } else {
+                        input.value = '';
+                    }
+                }
+            });
+
+            function showSuggestions() {
+                const filter = input.value.toUpperCase();
+                suggestions.innerHTML = '';
+                
+                let count = 0;
+                for (let i = 0; i < selectEl.options.length; i++) {
+                    const opt = selectEl.options[i];
+                    if (!opt.value || opt.disabled) continue;
+                    
+                    if (opt.text.toUpperCase().indexOf(filter) > -1) {
+                        const item = document.createElement('div');
+                        item.className = 'autocomplete-suggestion-item list-group-item list-group-item-action border-0';
+                        item.textContent = opt.text;
+                        item.addEventListener('click', () => {
+                            selectEl.value = opt.value;
+                            input.value = opt.text;
+                            suggestions.style.display = 'none';
+                            selectEl.dispatchEvent(new Event('change'));
+                        });
+                        suggestions.appendChild(item);
+                        count++;
+                    }
+                }
+
+                if (count > 0) {
+                    suggestions.style.display = 'block';
+                } else {
+                    const item = document.createElement('div');
+                    item.className = 'autocomplete-suggestion-item text-muted text-center border-0';
+                    item.textContent = 'No se encontraron resultados';
+                    suggestions.appendChild(item);
+                    suggestions.style.display = 'block';
+                }
+            }
+        }
+
+        // JS Sidebar Toggle & Mobile Overlay
+        document.addEventListener("DOMContentLoaded", () => {
+            const sidebar = document.querySelector(".sidebar");
+            const toggleBtn = document.getElementById("sidebarToggle");
+            if (sidebar && toggleBtn) {
+                // Crear overlay si no existe
+                let overlay = document.querySelector(".sidebar-overlay");
+                if (!overlay) {
+                    overlay = document.createElement("div");
+                    overlay.className = "sidebar-overlay";
+                    document.body.appendChild(overlay);
+                }
+                
+                toggleBtn.addEventListener("click", () => {
+                    if (window.innerWidth >= 992) {
+                        sidebar.classList.toggle("collapsed");
+                    } else {
+                        sidebar.classList.toggle("show");
+                        overlay.classList.toggle("show");
+                    }
+                });
+                
+                overlay.addEventListener("click", () => {
+                    sidebar.classList.remove("show");
+                    overlay.classList.remove("show");
+                });
+            }
+        });
     </script>
     {% block extra_js %}{% endblock %}
 </body>

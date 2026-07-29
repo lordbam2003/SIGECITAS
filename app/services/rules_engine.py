@@ -66,10 +66,11 @@ class RulesEngine:
                     start_time = datetime.strptime(limits["start"], "%H:%M:%S").time()
                     end_time = datetime.strptime(limits["end"], "%H:%M:%S").time()
                     if not (start_time <= now_time <= end_time):
-                        return {
-                            "allowed": False, 
-                            "reason": f"Su rol ({operator.roles[0].name}) solo tiene autorizado entregar citas entre las {limits['start']} y las {limits['end']}. Hora actual: {now_time.strftime('%H:%M:%S')}."
-                        }
+                        if not is_adicional:
+                            return {
+                                "allowed": False, 
+                                "reason": f"Su rol ({operator.roles[0].name}) solo tiene autorizado entregar citas entre las {limits['start']} y las {limits['end']}. Hora actual: {now_time.strftime('%H:%M:%S')}."
+                            }
                 except Exception as e:
                     print(f"Error al parsear config de horario: {e}")
 
@@ -98,6 +99,20 @@ class RulesEngine:
                 "reason": f"El servicio {service.nombre} restringe la edad máxima a {service.edad_maxima} años. Edad del paciente en el turno: {patient_age} años."
             }
 
+        # 3.5 VALIDACIÓN: Límite de 1 cita por día por paciente
+        existing_appt = db.query(Appointment).join(ProgramacionTurno).filter(
+            Appointment.id_paciente == patient_id,
+            Appointment.estado.in_(["RESERVADA", "ATENDIDA", "CONFIRMADA"]),
+            ProgramacionTurno.fecha == prog.fecha
+        ).first()
+        
+        if existing_appt:
+            srv_name = existing_appt.programacion.servicio.nombre if existing_appt.programacion and existing_appt.programacion.servicio else "N/A"
+            return {
+                "allowed": False,
+                "reason": f"El paciente ya cuenta con una cita activa ({existing_appt.estado}) en la especialidad de {srv_name} para el día {prog.fecha.strftime('%Y-%m-%d')}."
+            }
+
         # 4. VALIDACIÓN 3: Reglas del Seguro / Financiador
         if financiador_id:
             financiador = db.query(Financiador).filter_by(id=financiador_id).first()
@@ -109,11 +124,12 @@ class RulesEngine:
 
         # Validación especial: Exonerado requiere permiso específico
         if financiador.id == 11 or financiador.descripcion == "EXONERADO":
-            if not operator.has_permission("entregar_citas_exoneradas"):
-                return {
-                    "allowed": False,
-                    "reason": "Su usuario no cuenta con el permiso adicional para entregar citas exoneradas."
-                }
+            if service.exonerable != "SI":
+                if not (operator.has_permission("entregar_citas_exoneradas") or operator.has_permission("exonerar_cita")):
+                    return {
+                        "allowed": False,
+                        "reason": "Su usuario no cuenta con el permiso adicional para entregar citas exoneradas."
+                    }
 
         referencia_id = None
         autorizacion_convenio_id = None

@@ -1,6 +1,6 @@
 import hashlib
 import json
-from fastapi import APIRouter, Depends, HTTPException, Request, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, Form, Query
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func
@@ -74,9 +74,6 @@ def process_login(
     # Cargar y guardar lista de permisos en la sesión
     perms = []
     for r in user.roles:
-        if r.name == "ADMIN":
-            perms = ["gestionar_usuarios", "gestionar_convenios", "gestionar_archivo", "aprobar_primera_atencion", "registrar_citas_adicionales", "gestionar_historias", "ver_agenda", "gestionar_programacion_medica"]
-            break
         if r.permissions:
             perms.extend([p.strip() for p in r.permissions.split(",") if p.strip()])
     request.session["permissions"] = list(set(perms))
@@ -145,7 +142,19 @@ def get_admission_view(request: Request, db: Session = Depends(get_db)):
     """Renderiza la vista de admisiones y convenios."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    servicios = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+    
+    perms = request.session.get("permissions", [])
+    if "registrar_citas" not in perms and "aprobar_referencias" not in perms:
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'registrar_citas' o 'aprobar_referencias'.")
+        
+    user_id = request.session.get("user_id")
+    user = db.query(User).filter_by(id=user_id).first()
+    is_admin = any(role.name == "ADMIN" for role in user.roles) if user else False
+    if user and user.servicios and not is_admin:
+        servicios = [s for s in user.servicios if s.activo]
+        servicios.sort(key=lambda x: x.nombre)
+    else:
+        servicios = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
     return templates.TemplateResponse(
         "admission.html",
         {
@@ -167,6 +176,9 @@ def save_admission_referencia(
     db: Session = Depends(get_db)
 ):
     """Procesa el formulario web para registrar una Hoja de Referencia SIS."""
+    if "aprobar_referencias" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'aprobar_referencias'.")
+        
     operator_id = request.session.get("user_id", 1)
     try:
         ref = Referencia(
@@ -207,6 +219,9 @@ def save_admission_convenio(
     db: Session = Depends(get_db)
 ):
     """Procesa el formulario web para registrar una Carta de Garantía por Convenio."""
+    if "registrar_citas" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'registrar_citas'.")
+        
     operator_id = request.session.get("user_id", 1)
     try:
         # Obtener especialidad a vincular
@@ -249,7 +264,17 @@ def get_booking_view(request: Request, db: Session = Depends(get_db)):
     """Renderiza la vista de programación de citas."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    servicios = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+    if "registrar_citas" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'registrar_citas'.")
+        
+    user_id = request.session.get("user_id")
+    user = db.query(User).filter_by(id=user_id).first()
+    is_admin = any(role.name == "ADMIN" for role in user.roles) if user else False
+    if user and user.servicios and not is_admin:
+        servicios = [s for s in user.servicios if s.activo]
+        servicios.sort(key=lambda x: x.nombre)
+    else:
+        servicios = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
     financiadores = db.query(Financiador).order_by(Financiador.descripcion).all()
     today_str = date.today().strftime("%Y-%m-%d")
     return templates.TemplateResponse(
@@ -268,6 +293,11 @@ def get_archive_view(request: Request, db: Session = Depends(get_db)):
     """Renderiza la vista del área de Archivo clínico."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
+        
+    perms = request.session.get("permissions", [])
+    if "ver_citas" not in perms and "gestionar_archivo_prestamos" not in perms:
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'ver_citas' o 'gestionar_archivo_prestamos'.")
+        
     return templates.TemplateResponse(
         "archive.html",
         {
@@ -278,11 +308,11 @@ def get_archive_view(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/admin/financiadores", response_class=HTMLResponse)
 def get_admin_financiadores_view(request: Request, db: Session = Depends(get_db)):
-    """Muestra el panel de administración de financiadores (exclusivo para ADMIN)."""
+    """Muestra el panel de administración de financiadores."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    if request.session.get("role") != "ADMIN":
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requieren permisos de administrador.")
+    if "gestionar_configuracion" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_configuracion'.")
     
     financiadores = db.query(Financiador).order_by(Financiador.id).all()
     return templates.TemplateResponse(
@@ -356,11 +386,11 @@ def update_funder(
 
 @router.get("/admin/users", response_class=HTMLResponse)
 def get_admin_users_view(request: Request, db: Session = Depends(get_db)):
-    """Muestra el panel de administración de usuarios y roles (exclusivo para ADMIN)."""
+    """Muestra el panel de administración de usuarios y roles."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    if request.session.get("role") != "ADMIN":
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requieren permisos de administrador.")
+    if "gestionar_usuarios_sistema" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_usuarios_sistema'.")
     
     users = db.query(User).order_by(User.id).all()
     roles = db.query(Role).order_by(Role.id).all()
@@ -386,11 +416,11 @@ def create_user(
     service_ids: str = Form(""),
     db: Session = Depends(get_db)
 ):
-    """Crea un nuevo usuario en el sistema (exclusivo para ADMIN)."""
+    """Crea un nuevo usuario en el sistema."""
     if not request.session.get("user_id"):
         raise HTTPException(status_code=401, detail="Sesión no iniciada.")
-    if request.session.get("role") != "ADMIN":
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_usuarios_sistema" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_usuarios_sistema'.")
         
     username_clean = username.strip().lower()
     # Validar si ya existe
@@ -440,11 +470,11 @@ def update_user(
     service_ids: str = Form(""),
     db: Session = Depends(get_db)
 ):
-    """Actualiza los datos de un usuario existente (exclusivo para ADMIN)."""
+    """Actualiza los datos de un usuario existente."""
     if not request.session.get("user_id"):
         raise HTTPException(status_code=401, detail="Sesión no iniciada.")
-    if request.session.get("role") != "ADMIN":
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_usuarios_sistema" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_usuarios_sistema'.")
         
     user = db.query(User).filter_by(id=user_id).first()
     if not user:
@@ -488,11 +518,11 @@ def reset_user_password(
     password: str = Form(...),
     db: Session = Depends(get_db)
 ):
-    """Restablece la contraseña de un usuario (exclusivo para ADMIN)."""
+    """Restablece la contraseña de un usuario."""
     if not request.session.get("user_id"):
         raise HTTPException(status_code=401, detail="Sesión no iniciada.")
-    if request.session.get("role") != "ADMIN":
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_usuarios_sistema" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_usuarios_sistema'.")
         
     user = db.query(User).filter_by(id=user_id).first()
     if not user:
@@ -530,8 +560,8 @@ def get_admin_referencias_view(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(url="/web/login", status_code=303)
     operator_id = request.session.get("user_id")
     operator = db.query(User).filter_by(id=operator_id).first()
-    if not operator or not (operator.has_permission("aprobar_primera_atencion") or operator.has_permission("gestionar_historias")):
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requieren permisos adecuados.")
+    if not operator or not operator.has_permission("aprobar_referencias"):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'aprobar_referencias'.")
         
     import json
     import os
@@ -549,14 +579,42 @@ def get_admin_referencias_view(request: Request, db: Session = Depends(get_db)):
     # Consultar estados locales de estas referencias en la BD
     ref_numbers = [item.get("nroreferencia") for item in items if item.get("nroreferencia")]
     local_refs = {}
+    ref_appts = {}
     if ref_numbers:
         db_refs = db.query(Referencia).filter(Referencia.numero_referencia.in_(ref_numbers)).all()
         local_refs = {r.numero_referencia: r.estado for r in db_refs}
         
-    # Enriquecer los items de la lista con su estado local
+        # Cargar citas asociadas con estas referencias
+        ref_ids = [r.id for r in db_refs]
+        if ref_ids:
+            appointments = db.query(Appointment).options(
+                joinedload(Appointment.programacion).joinedload(ProgramacionTurno.servicio),
+                joinedload(Appointment.programacion).joinedload(ProgramacionTurno.profesional)
+            ).filter(Appointment.id_referencia.in_(ref_ids)).all()
+            
+            # Mapear número de referencia a la cita
+            ref_id_to_num = {r.id: r.numero_referencia for r in db_refs}
+            for appt in appointments:
+                nro_ref = ref_id_to_num.get(appt.id_referencia)
+                if nro_ref:
+                    ref_appts[nro_ref] = appt
+        
+    # Enriquecer los items de la lista con su estado local y datos de cita
     for item in items:
         nro = item.get("nroreferencia")
         item["local_status"] = local_refs.get(nro, "PENDIENTE")
+        
+        appt = ref_appts.get(nro)
+        if appt:
+            item["appointment_info"] = {
+                "servicio": appt.programacion.servicio.nombre,
+                "profesional": f"{appt.programacion.profesional.nombres} {appt.programacion.profesional.apellido_paterno}" if appt.programacion.profesional else "Médico de Guardia",
+                "fecha": appt.programacion.fecha.strftime("%Y-%m-%d"),
+                "hora": appt.programacion.hora_inicio.strftime("%H:%M"),
+                "cupo": appt.numero_cupo
+            }
+        else:
+            item["appointment_info"] = None
         
     # Extraer especialidades únicas del catálogo de referencias
     unique_specialties = sorted(list(set(item.get("especialidad_procesada", "").strip() for item in items if item.get("especialidad_procesada"))))
@@ -647,8 +705,8 @@ def process_refcon_reference(
     if not operator_id:
         raise HTTPException(status_code=401, detail="Sesión expirada.")
     operator = db.query(User).filter_by(id=operator_id).first()
-    if not operator or not (operator.has_permission("aprobar_primera_atencion") or operator.has_permission("gestionar_historias")):
-        raise HTTPException(status_code=403, detail="No cuenta con los permisos necesarios (aprobar_primera_atencion o gestionar_historias).")
+    if not operator or not operator.has_permission("aprobar_referencias"):
+        raise HTTPException(status_code=403, detail="No cuenta con el permiso 'aprobar_referencias'.")
         
     import json
     import os
@@ -796,7 +854,8 @@ def process_refcon_reference(
             id_financiador=2, # S.I.S
             id_referencia=reference.id,
             estado="RESERVADA",
-            created_by=operator.id
+            created_by=operator.id,
+            updated_by=operator.id
         )
         
         turno.cupos_disponibles -= 1
@@ -980,8 +1039,8 @@ def get_admin_asignaciones_view(request: Request, db: Session = Depends(get_db))
     """Muestra el panel de control de asignaciones médicas y catálogo de especialidades."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_usuarios'.")
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_personal_servicios'.")
         
     professionals = db.query(Professional).options(joinedload(Professional.profesion), joinedload(Professional.servicios)).order_by(Professional.apellido_paterno).all()
     all_services = db.query(Service).order_by(Service.nombre).all()
@@ -1029,7 +1088,7 @@ async def save_service_crud(request: Request, db: Session = Depends(get_db)):
     """Crea o edita una especialidad/servicio en el catálogo."""
     if not request.session.get("user_id"):
         return {"status": "error", "detail": "Sesión no iniciada."}
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     form_data = await request.form()
@@ -1049,6 +1108,9 @@ async def save_service_crud(request: Request, db: Session = Depends(get_db)):
     edad_maxima = int(edad_max) if edad_max.isdigit() else None
     
     activo = form_data.get("activo") == "true"
+    exonerable = form_data.get("exonerable", "NO").strip().upper()
+    if exonerable not in ["SI", "NO"]:
+        exonerable = "NO"
     
     if not codigo_ups or not nombre:
         return {"status": "error", "detail": "Código UPS y Nombre de Servicio son obligatorios."}
@@ -1082,6 +1144,7 @@ async def save_service_crud(request: Request, db: Session = Depends(get_db)):
         srv.edad_minima = edad_minima
         srv.edad_maxima = edad_maxima
         srv.activo = activo
+        srv.exonerable = exonerable
     else:
         # Modo Creación
         exist = db.query(Service).filter_by(codigo_ups=codigo_ups).first()
@@ -1096,7 +1159,8 @@ async def save_service_crud(request: Request, db: Session = Depends(get_db)):
             sexo_permitido=sexo_permitido,
             edad_minima=edad_minima,
             edad_maxima=edad_maxima,
-            activo=activo
+            activo=activo,
+            exonerable=exonerable
         )
         db.add(srv)
         
@@ -1112,7 +1176,7 @@ def delete_service_crud(service_id: int, request: Request, db: Session = Depends
     """Elimina físicamente un servicio del catálogo si no tiene dependencias."""
     if not request.session.get("user_id"):
         return {"status": "error", "detail": "Sesión no iniciada."}
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     srv = db.query(Service).filter_by(id=service_id).first()
@@ -1152,7 +1216,7 @@ async def save_professional_assignments(request: Request, db: Session = Depends(
     operator_id = request.session.get("user_id")
     if not operator_id:
         return {"status": "error", "detail": "Sesión expirada."}
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     form_data = await request.form()
@@ -1271,13 +1335,48 @@ async def toggle_service_status_route(
         db.rollback()
         return {"status": "error", "detail": f"Error: {str(e)}"}
 
+@router.post("/admin/servicios/{service_id}/toggle-field")
+async def toggle_service_field(
+    service_id: int,
+    request: Request,
+    field: str = Form(...),
+    value: str = Form(...),
+    db: Session = Depends(get_db)
+):
+    """Permite alternar campos lógicos del servicio (requiere_referencia, exonerable) desde la tabla."""
+    if not request.session.get("user_id"):
+        raise HTTPException(status_code=401, detail="No autorizado.")
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado.")
+        
+    srv = db.query(Service).filter_by(id=service_id).first()
+    if not srv:
+        return {"status": "error", "detail": "Especialidad no encontrada."}
+        
+    if field == "requiere_referencia":
+        srv.requiere_referencia = (value == "true")
+    elif field == "exonerable":
+        srv.exonerable = "SI" if value == "true" else "NO"
+    else:
+        return {"status": "error", "detail": "Campo no permitido."}
+        
+    try:
+        db.commit()
+        field_label = "Requiere Referencia" if field == "requiere_referencia" else "Exonerable"
+        val_label = "habilitado" if value == "true" else "deshabilitado"
+        return {"status": "success", "message": f"{field_label} de la especialidad {srv.nombre} fue {val_label} con éxito."}
+    except Exception as e:
+        db.rollback()
+        return {"status": "error", "detail": f"Error: {str(e)}"}
+
+
 @router.get("/admin/turnos", response_class=HTMLResponse)
 def get_admin_turnos_view(request: Request, db: Session = Depends(get_db)):
     """Muestra el panel de control de programaciones de turnos médicos."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
-    if "gestionar_programacion_medica" not in request.session.get("permissions", []):
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_programacion_medica'.")
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_agenda_turnos'.")
         
     start_date_str = request.query_params.get("start_date")
     end_date_str = request.query_params.get("end_date")
@@ -1299,14 +1398,31 @@ def get_admin_turnos_view(request: Request, db: Session = Depends(get_db)):
         ProgramacionTurno.fecha <= end_date
     )
     
-    if service_id_str and service_id_str.isdigit():
-        query = query.filter(ProgramacionTurno.id_servicio == int(service_id_str))
+    user_id = request.session.get("user_id")
+    user = db.query(User).filter_by(id=user_id).first()
+    is_admin = any(role.name == "ADMIN" for role in user.roles) if user else False
+    
+    if user and user.servicios and not is_admin:
+        allowed_service_ids = [s.id for s in user.servicios if s.activo]
+        if service_id_str and service_id_str.isdigit():
+            s_id = int(service_id_str)
+            if s_id in allowed_service_ids:
+                query = query.filter(ProgramacionTurno.id_servicio == s_id)
+            else:
+                query = query.filter(ProgramacionTurno.id_servicio.in_(allowed_service_ids))
+        else:
+            query = query.filter(ProgramacionTurno.id_servicio.in_(allowed_service_ids))
+        active_services = [s for s in user.servicios if s.activo]
+        active_services.sort(key=lambda x: x.nombre)
+    else:
+        if service_id_str and service_id_str.isdigit():
+            query = query.filter(ProgramacionTurno.id_servicio == int(service_id_str))
+        active_services = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+        
     if prof_id_str and prof_id_str.isdigit():
         query = query.filter(ProgramacionTurno.id_profesional == int(prof_id_str))
         
     turnos = query.order_by(ProgramacionTurno.fecha.desc(), ProgramacionTurno.hora_inicio.asc()).all()
-    
-    active_services = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
     active_professionals = db.query(Professional).filter_by(activo=True).order_by(Professional.apellido_paterno).all()
     
     return templates.TemplateResponse(
@@ -1343,7 +1459,7 @@ async def save_turno(request: Request, db: Session = Depends(get_db)):
     """Crea o actualiza una programación de turno médico con validaciones."""
     if not request.session.get("user_id"):
         return {"status": "error", "detail": "Sesión expirada."}
-    if "gestionar_programacion_medica" not in request.session.get("permissions", []):
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     form_data = await request.form()
@@ -1464,7 +1580,7 @@ def toggle_turno(turno_id: int, request: Request, db: Session = Depends(get_db))
     """Suspende o activa una programación médica de turno."""
     if not request.session.get("user_id"):
         return {"status": "error", "detail": "Sesión expirada."}
-    if "gestionar_programacion_medica" not in request.session.get("permissions", []):
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     prog = db.query(ProgramacionTurno).filter_by(id=turno_id).first()
@@ -1544,8 +1660,8 @@ def get_admin_parameters_view(request: Request, db: Session = Depends(get_db)):
     """Muestra el panel de configuración de parámetros del sistema."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login")
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_configuracion" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_configuracion'.")
         
     from app.models.tracking import SystemConfig
     configs = db.query(SystemConfig).all()
@@ -1578,7 +1694,7 @@ async def save_admin_parameters(request: Request, db: Session = Depends(get_db))
     """Guarda en lote la configuración de parámetros del sistema."""
     if not request.session.get("user_id"):
         return {"status": "error", "detail": "Sesión expirada."}
-    if "gestionar_usuarios" not in request.session.get("permissions", []):
+    if "gestionar_configuracion" not in request.session.get("permissions", []):
         return {"status": "error", "detail": "Permisos insuficientes."}
         
     form_data = await request.form()
@@ -1646,15 +1762,13 @@ async def save_admin_parameters(request: Request, db: Session = Depends(get_db))
 
 @router.get("/admin/profesionales", response_class=HTMLResponse)
 def get_admin_profesionales_view(request: Request, db: Session = Depends(get_db)):
-    """Muestra el panel de administración de profesionales (exclusivo para ADMIN o con permiso)."""
+    """Muestra el panel de administración de profesionales."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
     
     # Validar permisos
-    user_role = request.session.get("role")
-    user_perms = request.session.get("permissions", [])
-    if user_role != "ADMIN" and "gestionar_usuarios" not in user_perms:
-        raise HTTPException(status_code=403, detail="Acceso denegado. Se requieren permisos de administrador.")
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_personal_servicios'.")
     
     from app.models.patient import TipoDocumento
     from app.models.professional import Profesion
@@ -1693,10 +1807,8 @@ def create_professional(
     if not request.session.get("user_id"):
         raise HTTPException(status_code=401, detail="Sesión no iniciada.")
         
-    user_role = request.session.get("role")
-    user_perms = request.session.get("permissions", [])
-    if user_role != "ADMIN" and "gestionar_usuarios" not in user_perms:
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_personal_servicios'.")
         
     # Validar si ya existe profesional con ese documento
     existing = db.query(Professional).filter_by(numero_documento=numero_documento.strip()).first()
@@ -1741,10 +1853,8 @@ def update_professional(
     if not request.session.get("user_id"):
         raise HTTPException(status_code=401, detail="Sesión no iniciada.")
         
-    user_role = request.session.get("role")
-    user_perms = request.session.get("permissions", [])
-    if user_role != "ADMIN" and "gestionar_usuarios" not in user_perms:
-        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    if "gestionar_personal_servicios" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'gestionar_personal_servicios'.")
         
     prof = db.query(Professional).filter_by(id=prof_id).first()
     if not prof:
@@ -1775,6 +1885,145 @@ def update_professional(
         db.rollback()
         return {"status": "error", "detail": f"Error: {e}"}
 
+@router.get("/admin/citas/agendas-dia")
+def get_agendas_dia(fecha: str = None, db: Session = Depends(get_db)):
+    """Retorna las agendas programadas de un día específico con su conteo de citas activas."""
+    from datetime import date
+    if not fecha:
+        fecha_date = date.today()
+    else:
+        try:
+            fecha_date = datetime.strptime(fecha, "%Y-%m-%d").date()
+        except ValueError:
+            fecha_date = date.today()
+            
+    # Consultar turnos activos en esta fecha
+    shifts = db.query(ProgramacionTurno).filter(
+        ProgramacionTurno.fecha == fecha_date,
+        ProgramacionTurno.estado == "ACTIVO"
+    ).all()
+    
+    # Contar citas por cada turno
+    shift_ids = [s.id for s in shifts]
+    counts = {}
+    if shift_ids:
+        from sqlalchemy import func
+        appt_counts = db.query(
+            Appointment.id_programacion,
+            func.count(Appointment.id)
+        ).filter(
+            Appointment.id_programacion.in_(shift_ids),
+            Appointment.estado.in_(["RESERVADA", "ATENDIDA"])
+        ).group_by(Appointment.id_programacion).all()
+        counts = {row[0]: row[1] for row in appt_counts}
+        
+    return [
+        {
+            "id": s.id,
+            "servicio": s.servicio.nombre,
+            "codigo_ups": s.servicio.codigo_ups,
+            "medico": s.profesional.full_name if s.profesional else "Médico de Guardia",
+            "turno": s.turno,
+            "hora_inicio": s.hora_inicio.strftime("%H:%M"),
+            "hora_fin": s.hora_fin.strftime("%H:%M"),
+            "citas_activas": counts.get(s.id, 0)
+        }
+        for s in shifts
+    ]
+
+@router.get("/admin/citas/agendas-filtradas")
+def get_agendas_filtradas(
+    fecha: str = Query(...),
+    turno: str = Query(...),
+    servicio_id: int = Query(None),
+    profesional_id: int = Query(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Retorna información filtrada de las agendas del día:
+    1. Si no hay servicio_id: retorna lista de servicios con turnos en ese día/turno.
+    2. Si hay servicio_id pero no profesional_id: retorna lista de profesionales en ese día/turno/servicio.
+    3. Si hay ambos: retorna los detalles del turno (incluyendo la lista de citas activas).
+    """
+    try:
+        fecha_date = datetime.strptime(fecha, "%Y-%m-%d").date()
+    except ValueError:
+        return {"status": "error", "message": "Fecha inválida"}
+
+    # Turno mapping (Yii2 has 0=MAÑANA, 1=TARDE, but our DB stores string "MAÑANA"/"TARDE")
+    # Let's clean turno to match string format
+    turno_clean = turno.strip().upper()
+
+    # Base query for active turnos
+    query = db.query(ProgramacionTurno).filter(
+        ProgramacionTurno.fecha == fecha_date,
+        ProgramacionTurno.turno == turno_clean,
+        ProgramacionTurno.estado == "ACTIVO"
+    )
+
+    if servicio_id:
+        query = query.filter(ProgramacionTurno.id_servicio == servicio_id)
+    if profesional_id:
+        query = query.filter(ProgramacionTurno.id_profesional == profesional_id)
+
+    shifts = query.all()
+
+    if not servicio_id:
+        # Retornar especialidades únicas
+        services_map = {}
+        for s in shifts:
+            services_map[s.servicio.id] = {
+                "id": s.servicio.id,
+                "nombre": s.servicio.nombre,
+                "codigo_ups": s.servicio.codigo_ups
+            }
+        return {"type": "services", "data": sorted(list(services_map.values()), key=lambda x: x["nombre"])}
+
+    elif not profesional_id:
+        # Retornar profesionales únicos
+        profs_map = {}
+        for s in shifts:
+            prof = s.profesional
+            if prof:
+                profs_map[prof.id] = {
+                    "id": prof.id,
+                    "nombre": prof.full_name,
+                    "colegiatura": prof.numero_colegiatura
+                }
+        return {"type": "professionals", "data": sorted(list(profs_map.values()), key=lambda x: x["nombre"])}
+
+    else:
+        # Ambos especificados, retornar la programación y sus citas
+        if not shifts:
+            return {"type": "appointments", "programacion_id": None, "citas": []}
+            
+        shift = shifts[0]
+        # Consultar citas activas para esta programación
+        appts = db.query(Appointment).filter(
+            Appointment.id_programacion == shift.id,
+            Appointment.estado.in_(["RESERVADA", "ATENDIDA"])
+        ).order_by(Appointment.numero_cupo).all()
+        
+        citas_list = [
+            {
+                "id": a.id,
+                "numero_cupo": a.numero_cupo,
+                "hora": a.fecha_hora.strftime("%H:%M"),
+                "hcl": a.paciente.nro_historia_clinica,
+                "patient_name": a.paciente.full_name,
+                "dni": a.paciente.numero_documento,
+                "gender": a.paciente.sexo,
+                "age": a.paciente.fecha_nacimiento.strftime("%Y-%m-%d") # date of birth
+            }
+            for a in appts
+        ]
+        
+        return {
+            "type": "appointments",
+            "programacion_id": shift.id,
+            "citas": citas_list
+        }
+
 @router.get("/admin/citas", response_class=HTMLResponse)
 def get_admin_citas_view(
     request: Request,
@@ -1788,6 +2037,8 @@ def get_admin_citas_view(
     """Muestra la bandeja de citas programadas con filtros avanzados y KPIs."""
     if not request.session.get("user_id"):
         return RedirectResponse(url="/web/login", status_code=303)
+    if "ver_citas" not in request.session.get("permissions", []):
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere el permiso 'ver_citas'.")
         
     # Convertir service_id a int de forma segura
     service_id_int = None
@@ -1797,8 +2048,19 @@ def get_admin_citas_view(
         except ValueError:
             pass
             
-    # Obtener todas las especialidades activas para el filtro
-    services = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+    # Obtener especialidades según permisos del usuario
+    user_id = request.session.get("user_id")
+    user = db.query(User).filter_by(id=user_id).first()
+    is_admin = any(role.name == "ADMIN" for role in user.roles) if user else False
+    
+    if user and user.servicios and not is_admin:
+        services = [s for s in user.servicios if s.activo]
+        services.sort(key=lambda x: x.nombre)
+        allowed_service_ids = [s.id for s in services]
+    else:
+        services = db.query(Service).filter_by(activo=True).order_by(Service.nombre).all()
+        allowed_service_ids = None
+
     # Obtener financiadores para los modales
     financiadores = db.query(Financiador).all()
     
@@ -1826,8 +2088,17 @@ def get_admin_citas_view(
             
     query = query.join(ProgramacionTurno).filter(ProgramacionTurno.fecha == fecha_date)
     
-    if service_id_int:
-        query = query.filter(ProgramacionTurno.id_servicio == service_id_int)
+    if allowed_service_ids is not None:
+        if service_id_int:
+            if service_id_int in allowed_service_ids:
+                query = query.filter(ProgramacionTurno.id_servicio == service_id_int)
+            else:
+                query = query.filter(ProgramacionTurno.id_servicio.in_(allowed_service_ids))
+        else:
+            query = query.filter(ProgramacionTurno.id_servicio.in_(allowed_service_ids))
+    else:
+        if service_id_int:
+            query = query.filter(ProgramacionTurno.id_servicio == service_id_int)
     if estado:
         query = query.filter(Appointment.estado == estado)
         
@@ -1849,7 +2120,28 @@ def get_admin_citas_view(
     # Obtener cola de impresión para ver el estado del FUA
     cola_imp = db.query(ColaImpresion).all()
     cola_imp_map = {c.id_cita: c for c in cola_imp}
-    
+
+    # Cargar nombres de EESS desde el JSON
+    eess_names = {}
+    import json
+    import os
+    filepath = "referencias_enriquecidas.json"
+    if os.path.exists(filepath):
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                for item in data.get("items", []):
+                    code = str(item.get("codunico")).strip()
+                    name = item.get("nombestorigen", "").strip()
+                    if code and name:
+                        eess_names[code] = name
+                        try:
+                            eess_names[str(int(code))] = name
+                        except ValueError:
+                            pass
+        except Exception:
+            pass
+
     # Enriquecer citas y calcular métricas del día (KPIs)
     enriched_appointments = []
     
@@ -1862,6 +2154,23 @@ def get_admin_citas_view(
         # Calcular edad
         from app.services.rules_engine import calculate_age_at_date
         age = calculate_age_at_date(appt.paciente.fecha_nacimiento, fecha_date)
+        
+        # Obtener datos de referencia y EESS
+        referencia_num = ""
+        ipress_origen_code = ""
+        ipress_origen_name = ""
+        if appt.referencia:
+            referencia_num = appt.referencia.numero_referencia
+            ipress_origen_code = appt.referencia.codigo_ipress_origen
+            code_str = str(ipress_origen_code).strip()
+            ipress_origen_name = eess_names.get(code_str, "")
+            if not ipress_origen_name:
+                try:
+                    ipress_origen_name = eess_names.get(str(int(code_str)), "")
+                except ValueError:
+                    pass
+            if not ipress_origen_name:
+                ipress_origen_name = "Código: " + ipress_origen_code
         
         # Determinar estado de la historia clínica física
         m_appt = appt_movements_map.get(appt.id)
@@ -1959,8 +2268,9 @@ def get_admin_citas_view(
             "financiador_id": appt.id_financiador,
             "financiador_name": appt.financiador.descripcion if appt.financiador else "Particular",
             "comprobante": appt.numero_comprobante or "",
-            "referencia": appt.referencia.numero_referencia if appt.referencia else "",
-            "ipress_origen": appt.referencia.codigo_ipress_origen if appt.referencia else "",
+            "referencia": referencia_num,
+            "ipress_origen_code": ipress_origen_code,
+            "ipress_origen_name": ipress_origen_name,
             "service_id": appt.programacion.id_servicio,
             "service_name": appt.programacion.servicio.nombre,
             "professional_name": appt.programacion.profesional.full_name if appt.programacion.profesional else "N/A",

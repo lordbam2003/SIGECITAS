@@ -10,7 +10,7 @@ class Config:
     MYSQL_PORT = int(os.getenv("MYSQL_PORT", 3306))
     MYSQL_DB = os.getenv("MYSQL_DB", "ce")
     MYSQL_USER = os.getenv("MYSQL_USER", "ce")
-    MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "$erverHQ2021")
+    MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "")
     
     @property
     def mysql_url(self) -> str:
@@ -21,7 +21,7 @@ class Config:
     MSSQL_HOST = os.getenv("MSSQL_HOST", "172.30.2.16")
     MSSQL_DB = os.getenv("MSSQL_DB", "BD_HIS21")
     MSSQL_USER = os.getenv("MSSQL_USER", "reportes")
-    MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD", "reporteppr")
+    MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD", "")
 
     @property
     def mssql_url(self) -> str:
@@ -43,12 +43,12 @@ class Config:
 
     # Notificaciones y Hardware
     SEND_SMS = os.getenv("SEND_SMS", "true").lower() in ("true", "1", "yes")
-    SMS_USER = os.getenv("SMS_USER", "JZOX1F")
-    SMS_PASS = os.getenv("SMS_PASS", "dhtrfn3os6xvv5")
+    SMS_USER = os.getenv("SMS_USER", "")
+    SMS_PASS = os.getenv("SMS_PASS", "")
     
-    PRINTER_IP = os.getenv("PRINTER_IP", "172.30.2.123")
+    PRINTER_IP = os.getenv("PRINTER_IP", "127.0.0.1")
     PRINTER_PORT = int(os.getenv("PRINTER_PORT", 9100))
 
-    SECRET_KEY = os.getenv("SECRET_KEY", "HQSIS-CITAS-A7b9zL8pQfR2xW5yZ")
+    SECRET_KEY = os.getenv("SECRET_KEY", "insecure-default-key-change-in-env")
 
 settings = Config()

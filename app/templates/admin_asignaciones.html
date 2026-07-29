@@ -132,6 +132,7 @@
                                         <th>Especialidad</th>
                                         <th>Filtro Biológico / Edad</th>
                                         <th>Req. Referencia</th>
+                                        <th>Exonerable</th>
                                         <th>Estado (Habilitado)</th>
                                         <th class="text-end" style="width: 150px;">Acciones</th>
                                     </tr>
@@ -153,11 +154,18 @@
                                             {% endif %}
                                         </td>
                                         <td>
-                                            {% if s.requiere_referencia %}
-                                                <span class="badge bg-danger bg-opacity-10 text-danger px-2 py-1" style="font-size: 0.75rem;">SÍ</span>
-                                            {% else %}
-                                                <span class="badge bg-success bg-opacity-10 text-success px-2 py-1" style="font-size: 0.75rem;">NO</span>
-                                            {% endif %}
+                                            <div class="form-check form-switch">
+                                                <input class="form-check-input" type="checkbox" role="switch"
+                                                       data-id="{{ s.id }}" data-field="requiere_referencia" {% if s.requiere_referencia %}checked{% endif %}
+                                                       onchange="toggleServiceField(this)">
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div class="form-check form-switch">
+                                                <input class="form-check-input" type="checkbox" role="switch"
+                                                       data-id="{{ s.id }}" data-field="exonerable" {% if s.exonerable == 'SI' %}checked{% endif %}
+                                                       onchange="toggleServiceField(this)">
+                                            </div>
                                         </td>
                                         <td>
                                             <div class="form-check form-switch">
@@ -168,7 +176,7 @@
                                         </td>
                                         <td class="text-end">
                                             <button class="btn btn-sm btn-outline-primary border-0 p-2" title="Editar Especialidad" 
-                                                    onclick="openServiceModal({{ s.id }}, '{{ s.codigo_ups }}', '{{ s.nombre }}', {{ s.requiere_referencia|lower }}, {{ s.autorizacion_primera_atencion|lower }}, '{{ s.sexo_permitido or '' }}', '{{ s.edad_minima or '' }}', '{{ s.edad_maxima or '' }}', {{ s.activo|lower }})">
+                                                    onclick="openServiceModal({{ s.id }}, '{{ s.codigo_ups }}', '{{ s.nombre }}', {{ s.requiere_referencia|lower }}, {{ s.autorizacion_primera_atencion|lower }}, '{{ s.sexo_permitido or '' }}', '{{ s.edad_minima or '' }}', '{{ s.edad_maxima or '' }}', {{ s.activo|lower }}, '{{ s.exonerable or 'NO' }}')">
                                                 <i class="fa-solid fa-pen-to-square"></i>
                                             </button>
                                             <button class="btn btn-sm btn-outline-danger border-0 p-2 ms-1" title="Eliminar Especialidad" 
@@ -179,7 +187,7 @@
                                     </tr>
                                     {% else %}
                                     <tr>
-                                        <td colspan="6" class="text-center py-4 text-muted">No hay especialidades registradas.</td>
+                                        <td colspan="7" class="text-center py-4 text-muted">No hay especialidades registradas.</td>
                                     </tr>
                                     {% endfor %}
                                 </tbody>
@@ -306,6 +314,13 @@
                             <div class="form-check form-switch mt-2">
                                 <input class="form-check-input" type="checkbox" id="srv-autorizacion-primera" name="autorizacion_primera_atencion" value="true">
                                 <label class="form-check-label font-weight-bold" for="srv-autorizacion-primera">Supervisión Primera Cita</label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="srv-exonerable" name="exonerable" value="SI">
+                                <label class="form-check-label font-weight-bold" for="srv-exonerable">Servicio Exonerable</label>
                             </div>
                         </div>
 
@@ -542,6 +557,42 @@
         });
     }
 
+    function toggleServiceField(checkbox) {
+        const srvId = checkbox.dataset.id;
+        const fieldName = checkbox.dataset.field;
+        const checked = checkbox.checked;
+
+        const formData = new FormData();
+        formData.append("field", fieldName);
+        formData.append("value", checked ? "true" : "false");
+
+        fetch(`/web/admin/servicios/${srvId}/toggle-field`, {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: data.message,
+                    showConfirmButton: false,
+                    timer: 2000,
+                    timerProgressBar: true
+                });
+            } else {
+                checkbox.checked = !checked;
+                Swal.fire("Acción Cancelada", data.detail || "No se pudo cambiar el estado.", "warning");
+            }
+        })
+        .catch(err => {
+            checkbox.checked = !checked;
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
     // MODAL ASIGNACIONES DE PROFESIONAL
     function openAssignModal(id, fullName, assignedIds) {
         document.getElementById("assign-prof-id").value = id;
@@ -598,7 +649,7 @@
     }
 
     // MODAL CRUD DE ESPECIALIDADES
-    function openServiceModal(id = null, ups = null, name = null, reqRef = true, autPrim = false, sex = "", minAge = "", maxAge = "", active = true) {
+    function openServiceModal(id = null, ups = null, name = null, reqRef = true, autPrim = false, sex = "", minAge = "", maxAge = "", active = true, exonerable = "NO") {
         const form = document.getElementById("service-form");
         form.reset();
         
@@ -610,6 +661,7 @@
             document.getElementById("srv-nombre").value = name;
             document.getElementById("srv-requiere-referencia").checked = reqRef;
             document.getElementById("srv-autorizacion-primera").checked = autPrim;
+            document.getElementById("srv-exonerable").checked = (exonerable === "SI");
             document.getElementById("srv-sexo").value = sex;
             document.getElementById("srv-edad-min").value = minAge;
             document.getElementById("srv-edad-max").value = maxAge;
@@ -621,6 +673,7 @@
             document.getElementById("srv-id").value = "";
             document.getElementById("srv-requiere-referencia").checked = true;
             document.getElementById("srv-autorizacion-primera").checked = false;
+            document.getElementById("srv-exonerable").checked = false;
             document.getElementById("srv-activo").checked = true;
             document.getElementById("srv-activo-container").style.display = "none";
         }
@@ -635,6 +688,7 @@
         // Controlar los interruptores lógicos
         formData.set("requiere_referencia", document.getElementById("srv-requiere-referencia").checked ? "true" : "false");
         formData.set("autorizacion_primera_atencion", document.getElementById("srv-autorizacion-primera").checked ? "true" : "false");
+        formData.set("exonerable", document.getElementById("srv-exonerable").checked ? "SI" : "NO");
         
         if (isServiceEditMode) {
             formData.set("activo", document.getElementById("srv-activo").checked ? "true" : "false");

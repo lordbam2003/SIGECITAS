@@ -76,133 +76,200 @@ class PdfService:
         return buffer.getvalue()
 
     @staticmethod
-    def generate_his_report(date_str: str, service_name: str, prof_name: str, appointments: list) -> bytes:
+    def generate_his_report(date_str: str, service_name: str, prof_name: str, prof_dni: str, ups_code: str, turno: str, appointments: list) -> bytes:
         """
-        Genera el reporte HIS A4 Horizontal (Landscape).
-        Estructura de grilla de 25 registros: 12 anverso (Página A) y 13 reverso (Página B).
-        Coordenadas exactas en mm heredadas de ReportHis::his_24().
+        Genera el PDF del HIS preimpreso cargando los templates his_a.pdf (anverso) e his_b.pdf (reverso),
+        e imprimiendo los valores en las posiciones exactas heredadas de Yii2.
         """
-        buffer = BytesIO()
-        # Página A4 en horizontal
-        c = canvas.Canvas(buffer, pagesize=landscape(A4))
-        c.setFillColor(black)
+        import os
+        from pypdf import PdfReader, PdfWriter
+        import io
         
-        # Dimensiones de la página en mm: 297mm x 210mm
-        PAGE_WIDTH = 297
-        PAGE_HEIGHT = 210
-
-        def draw_text(x_mm, y_mm, text, font_size=9, bold=False, align="left"):
-            font = "Helvetica-Bold" if bold else "Helvetica"
-            c.setFont(font, font_size)
-            x, y = get_pdf_coords(x_mm, y_mm, PAGE_HEIGHT)
-            if align == "center":
-                c.drawCentredString(x, y, str(text))
-            else:
-                c.drawString(x, y, str(text))
-
-        # Altura incremental por fila de la grilla (basado en ReportHis switch case)
-        row_y_offsets = [
-            25,    # Header offset
-            25,    # fila 1: y += 25
-            19,    # fila 2: y += 19
-            18.8,  # fila 3: y += 18.8
-            18.7,  # fila 4: y += 18.7
-            18.7,  # fila 5
-            19,    # fila 6
-            18.8,  # fila 7
-            18.7,  # fila 8
-            19,    # fila 9
-            19,    # fila 10
-            19,    # fila 11
-            19,    # fila 12
-            # --- Página B (Reverso) ---
-            24,    # fila 13: y = 24 (Cabecera nueva)
-            19.3,  # fila 14
-            20,    # fila 15
-            20,    # fila 16
-            20,    # fila 17
-            20,    # fila 18
-            20,    # fila 19
-            19,    # fila 20
-            20,    # fila 21
-            20,    # fila 22
-            20,    # fila 23
-            19,    # fila 24
-            20     # fila 25
-        ]
-
-        def draw_his_header(page_num, row_sample):
-            # Dibujar la cabecera dinámica de la hoja HIS (Fila superior)
-            draw_text(20, 12, "HOSPITAL QUILLABAMBA - REGISTRO HIS DIARIO", font_size=11, bold=True)
-            draw_text(20, 18, f"Especialidad: {service_name}", font_size=9)
-            draw_text(120, 18, f"Médico: {prof_name}", font_size=9)
-            draw_text(220, 18, f"Fecha: {date_str}   Página: {page_num}", font_size=9)
+        static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
+        his_a_path = os.path.join(static_dir, "his_a.pdf")
+        his_b_path = os.path.join(static_dir, "his_b.pdf")
+        
+        if not os.path.exists(his_a_path) or not os.path.exists(his_b_path):
+            raise FileNotFoundError("Los archivos de plantilla his_a.pdf o his_b.pdf no existen en static.")
             
-            # Línea divisoria
-            c.setLineWidth(1)
-            x_left, y_line = get_pdf_coords(15, 21, PAGE_HEIGHT)
-            x_right, _ = get_pdf_coords(282, 21, PAGE_HEIGHT)
-            c.line(x_left, y_line, x_right, y_line)
-
-        # Dividir citas por páginas de 25
-        chunk_size = 25
-        for page_idx in range(0, len(appointments), chunk_size):
-            page_appointments = appointments[page_idx : page_idx + chunk_size]
+        # Parsear fecha
+        try:
+            val_date = datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            val_date = datetime.now()
             
-            # Página A (Anverso: 12 filas)
-            draw_his_header(page_idx // chunk_size + 1, page_appointments[0])
+        year_two_digits = val_date.strftime("%y")
+        month_two_digits = val_date.strftime("%m")
+        day_str = val_date.strftime("%d")
+        
+        PAGE_WIDTH = 210
+        PAGE_HEIGHT = 297
+        
+        # Helper to draw a single canvas page
+        def create_canvas_page(page_type: str, page_appts: list) -> bytes:
+            buf = BytesIO()
+            c = canvas.Canvas(buf, pagesize=A4)
+            c.setFillColor(black)
             
-            current_y = 21 # Y inicial
-            
-            for i, appt in enumerate(page_appointments):
-                # i va de 0 a 24
-                # Fila 1 a 12 en anverso, fila 13 a 25 en reverso
+            def draw_text(x_mm, y_mm, text, font_size=9, bold=False, align="left"):
+                font = "Helvetica-Bold" if bold else "Helvetica"
+                c.setFont(font, font_size)
+                x, y = get_pdf_coords(x_mm, y_mm, PAGE_HEIGHT)
+                if align == "center":
+                    c.drawCentredString(x, y, str(text))
+                elif align == "right":
+                    c.drawRightString(x, y, str(text))
+                else:
+                    c.drawString(x, y, str(text))
+                    
+            if page_type == "A":
+                # Cabecera A (Anverso)
+                # addheader
+                draw_text(18, 30, year_two_digits, font_size=10)
+                draw_text(35, 30, month_two_digits, font_size=10)
+                draw_text(106, 30, ups_code, font_size=10)
+                draw_text(135, 30, f"{service_name} - {turno}", font_size=10)
+                draw_text(85.5, 37, prof_name, font_size=10)
+                draw_text(180, 37, prof_dni, font_size=10)
                 
-                # Crear página B si cruzamos el registro 12 (i = 12 es el registro 13)
-                if i == 12:
-                    c.showPage()
-                    draw_his_header(page_idx // chunk_size + 2, appt)
-                    current_y = 21 # Reiniciar Y para el reverso
+                # header_his_a
+                draw_text(25, 37, month_two_digits, font_size=8)
+                draw_text(97, 37, ups_code, font_size=8)
+                draw_text(169, 37, prof_dni, font_size=8)
                 
-                offset_idx = i + 1
-                current_y += row_y_offsets[offset_idx]
-                
-                # Coordenada X base para dibujar el registro
+                # Filas 1 a 12
+                y = 25
                 x = 20
                 
-                # Extraer datos de la cita
-                pat = appt.get("patient_name", "N/A")
-                dni = appt.get("dni", "N/A")
-                age = appt.get("age", "")
-                gender = appt.get("gender", "M")
-                day = appt.get("day", "")
+                row_y_offsets = {
+                    1: 25, 2: 19, 3: 18.8, 4: 18.7, 5: 18.7,
+                    6: 19, 7: 18.8, 8: 18.7, 9: 19, 10: 19,
+                    11: 19, 12: 19
+                }
                 
-                # Dibujar Nombres y Apellidos (X = x + 25 = 45)
-                draw_text(x + 25, current_y, pat, font_size=8)
+                for i in range(1, 13):
+                    if i - 1 < len(page_appts):
+                        appt = page_appts[i - 1]
+                        y += row_y_offsets[i]
+                        
+                        # Nombre Paciente (X = x+25 = 45, Y = y)
+                        pat_name = appt.get("patient_name", "")
+                        if len(pat_name) > 32:
+                            pat_name = pat_name[:30] + "..."
+                        draw_text(x + 25, y, pat_name, font_size=8)
+                        
+                        # DNI 1 (X = x = 20, Y = y+7)
+                        dni = appt.get("dni", "")
+                        draw_text(x, y + 7, dni, font_size=10, align="center")
+                        
+                        # DNI 2 (X = x = 20, Y = y+11)
+                        draw_text(x, y + 11, dni, font_size=10, align="center")
+                        
+                        # Edad (X = x+42 = 62, Y = y+11)
+                        draw_text(x + 42, y + 11, str(appt.get("age", "")), font_size=10, align="center")
+                        
+                        # Día de atención (X = 14, Y = y+11)
+                        appt_day = appt.get("day", day_str)
+                        draw_text(14, y + 11, str(appt_day), font_size=10)
+                        
+                        # Género M/F (X = 76, Y = y+7 para M, Y = y+15 para F)
+                        gender = appt.get("gender", "M")
+                        if gender == "M":
+                            draw_text(76, y + 7, "X", font_size=14, align="center")
+                        else:
+                            draw_text(76, y + 15, "X", font_size=14, align="center")
+                            
+            else: # page_type == "B"
+                # Cabecera B (Reverso)
+                # header_his_b
+                draw_text(25, 10, month_two_digits, font_size=8)
+                draw_text(98, 10, ups_code, font_size=8)
+                draw_text(164, 10, prof_dni, font_size=8)
                 
-                # Dibujar DNI (Y incrementa por el diseño preimpreso)
-                # DNI 1
-                draw_text(x, current_y + 3, dni, font_size=9, align="center")
-                # DNI 2
-                draw_text(x, current_y + 7, dni, font_size=9, align="center")
+                # Filas 13 a 25
+                y = 24
+                x = 20
                 
-                # Dibujar Edad (X = x + 42 = 62)
-                draw_text(x + 42, current_y + 7, str(age), font_size=9, align="center")
+                row_y_offsets = {
+                    13: 0, 14: 19.3, 15: 20, 16: 20, 17: 20,
+                    18: 20, 19: 20, 20: 19, 21: 20, 22: 20,
+                    23: 20, 24: 19, 25: 20
+                }
                 
-                # Dibujar Día de atención
-                draw_text(x - 6, current_y + 7, str(day), font_size=9)
-
-                # Dibujar Género (M en Y-4, F en Y+4)
-                if gender == 'M':
-                    draw_text(x + 56, current_y + 3, "X", font_size=10, bold=True, align="center")
-                else:
-                    draw_text(x + 56, current_y + 11, "X", font_size=10, bold=True, align="center")
-
+                for i in range(13, 26):
+                    if i - 1 < len(page_appts):
+                        appt = page_appts[i - 1]
+                        y += row_y_offsets[i]
+                        
+                        # Nombre Paciente (X = x+25 = 45, Y = y)
+                        pat_name = appt.get("patient_name", "")
+                        if len(pat_name) > 32:
+                            pat_name = pat_name[:30] + "..."
+                        draw_text(x + 25, y, pat_name, font_size=8)
+                        
+                        # DNI 1 (X = x = 20, Y = y+7)
+                        dni = appt.get("dni", "")
+                        draw_text(x, y + 7, dni, font_size=10, align="center")
+                        
+                        # DNI 2 (X = x = 20, Y = y+11)
+                        draw_text(x, y + 11, dni, font_size=10, align="center")
+                        
+                        # Edad (X = x+42 = 62, Y = y+11)
+                        draw_text(x + 42, y + 11, str(appt.get("age", "")), font_size=10, align="center")
+                        
+                        # Día de atención (X = 16, Y = y+11)
+                        appt_day = appt.get("day", day_str)
+                        draw_text(16, y + 11, str(appt_day), font_size=10)
+                        
+                        # Género M/F (X = 76, Y = y+7 para M, Y = y+15 para F)
+                        gender = appt.get("gender", "M")
+                        if gender == "M":
+                            draw_text(76, y + 7, "X", font_size=14, align="center")
+                        else:
+                            draw_text(76, y + 15, "X", font_size=14, align="center")
+                            
             c.showPage()
+            c.save()
+            buf.seek(0)
+            return buf.getvalue()
+
+        # Separar citas por bloques de 25
+        chunk_size = 25
+        writer = PdfWriter()
+        
+        for chunk_idx in range(0, len(appointments), chunk_size):
+            chunk = appointments[chunk_idx : chunk_idx + chunk_size]
             
-        c.save()
-        buffer.seek(0)
-        return buffer.getvalue()
+            # Anverso A (registros 1 a 12 del bloque)
+            chunk_a = chunk[0:12]
+            canvas_a = create_canvas_page("A", chunk_a)
+            
+            template_pdf_a = PdfReader(his_a_path)
+            template_page_a = template_pdf_a.pages[0]
+            
+            canvas_pdf_a = PdfReader(io.BytesIO(canvas_a))
+            canvas_page_a = canvas_pdf_a.pages[0]
+            
+            template_page_a.merge_page(canvas_page_a)
+            writer.add_page(template_page_a)
+            
+            # Reverso B (registros 13 a 25 del bloque)
+            if len(chunk) > 12:
+                chunk_b = chunk[12:25]
+                canvas_b = create_canvas_page("B", chunk_b)
+                
+                template_pdf_b = PdfReader(his_b_path)
+                template_page_b = template_pdf_b.pages[0]
+                
+                canvas_pdf_b = PdfReader(io.BytesIO(canvas_b))
+                canvas_page_b = canvas_pdf_b.pages[0]
+                
+                template_page_b.merge_page(canvas_page_b)
+                writer.add_page(template_page_b)
+                
+        output_bytes = io.BytesIO()
+        writer.write(output_bytes)
+        return output_bytes.getvalue()
 
     @staticmethod
     def generate_shifts_calendar_pdf(start_date: date, end_date: date, shifts: list) -> bytes:
@@ -385,6 +452,134 @@ class PdfService:
             y += 3  # Separación entre categorías
 
         c.showPage()
+        c.save()
+        buffer.seek(0)
+        return buffer.getvalue()
+
+    @staticmethod
+    def generate_pending_histories_pdf(date_str: str, appointments: list) -> bytes:
+        """
+        Genera un PDF A4 Vertical con la lista de historias clínicas físicas pendientes de entregar a consultorio.
+        """
+        buffer = BytesIO()
+        PAGE_WIDTH = 210
+        PAGE_HEIGHT = 297
+        
+        c = canvas.Canvas(buffer, pagesize=A4)
+        
+        def draw_text(x_mm, y_mm, text, font_size=9, bold=False, align="left", color=None):
+            font = "Helvetica-Bold" if bold else "Helvetica"
+            c.setFont(font, font_size)
+            if color:
+                c.setFillColor(color)
+            else:
+                c.setFillColor(black)
+            x, y = get_pdf_coords(x_mm, y_mm, PAGE_HEIGHT)
+            if align == "center":
+                c.drawCentredString(x, y, str(text))
+            elif align == "right":
+                c.drawRightString(x, y, str(text))
+            else:
+                c.drawString(x, y, str(text))
+
+        def draw_bar(x_mm, y_mm, width_mm, height_mm, r=0.1, g=0.2, b=0.4):
+            x, y = get_pdf_coords(x_mm, y_mm + height_mm, PAGE_HEIGHT)
+            c.setFillColorRGB(r, g, b)
+            c.rect(x, y, width_mm * 2.83464567, height_mm * 2.83464567, fill=True, stroke=False)
+            c.setFillColor(black)
+
+        def draw_grid_line(x1_mm, y1_mm, x2_mm, y2_mm, r=0.8, g=0.8, b=0.8):
+            x1, y1 = get_pdf_coords(x1_mm, y1_mm, PAGE_HEIGHT)
+            x2, y2 = get_pdf_coords(x2_mm, y2_mm, PAGE_HEIGHT)
+            c.setStrokeColorRGB(r, g, b)
+            c.setLineWidth(0.5)
+            c.line(x1, y1, x2, y2)
+
+        def draw_header(page_num, total_pages):
+            # Banner superior
+            x, y = get_pdf_coords(15, 12 + 15, PAGE_HEIGHT)
+            c.setFillColorRGB(0.078, 0.443, 0.384) # Teal Hospital
+            c.rect(x, y, 180 * 2.83464567, 15 * 2.83464567, fill=True, stroke=False)
+            
+            # Texto blanco en banner
+            c.setFont("Helvetica-Bold", 11)
+            c.setFillColorRGB(1, 1, 1)
+            x_txt, y_txt = get_pdf_coords(20, 21, PAGE_HEIGHT)
+            c.drawString(x_txt, y_txt, "HISTORIAS CLINICAS PENDIENTES DE ENTREGA A CONSULTORIO")
+            
+            # Bloque de información
+            c.setFillColor(black)
+            draw_text(15, 35, f"Fecha de Citas: {date_str}", font_size=10, bold=True)
+            draw_text(15, 40, f"Generado el: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", font_size=9)
+            draw_text(150, 35, f"Total Pendientes: {len(appointments)}", font_size=10, bold=True, align="right")
+            draw_text(195, 40, f"Pagina: {page_num} de {total_pages}", font_size=9, align="right")
+            
+            # Cabecera de Tabla
+            y_table_hdr = 48
+            x_th, y_th = get_pdf_coords(15, y_table_hdr + 8, PAGE_HEIGHT)
+            c.setFillColorRGB(0.9, 0.9, 0.9)
+            c.rect(x_th, y_th, 180 * 2.83464567, 8 * 2.83464567, fill=True, stroke=False)
+            
+            # Etiquetas
+            c.setFillColor(black)
+            draw_text(20, y_table_hdr + 5.5, "CUPO / HORA", font_size=8, bold=True)
+            draw_text(45, y_table_hdr + 5.5, "N° HISTORIA", font_size=8, bold=True)
+            draw_text(70, y_table_hdr + 5.5, "PACIENTE (DNI)", font_size=8, bold=True)
+            draw_text(125, y_table_hdr + 5.5, "SERVICIO / ESPECIALIDAD", font_size=8, bold=True)
+            draw_text(165, y_table_hdr + 5.5, "MEDICO CONSULTORIO", font_size=8, bold=True)
+            
+            # Línea divisoria
+            draw_grid_line(15, y_table_hdr + 8, 195, y_table_hdr + 8, r=0.5, g=0.5, b=0.5)
+
+        chunk_size = 25
+        total_pages = max(1, (len(appointments) + chunk_size - 1) // chunk_size)
+        
+        for page_idx in range(0, len(appointments), chunk_size):
+            page_num = (page_idx // chunk_size) + 1
+            page_appts = appointments[page_idx : page_idx + chunk_size]
+            
+            draw_header(page_num, total_pages)
+            
+            current_y = 56 # Y inicial para filas de la tabla
+            row_height = 8
+            
+            for idx, appt in enumerate(page_appts):
+                # Fondo alterno
+                if idx % 2 == 1:
+                    x_r, y_r = get_pdf_coords(15, current_y + row_height, PAGE_HEIGHT)
+                    c.setFillColorRGB(0.97, 0.97, 0.97)
+                    c.rect(x_r, y_r, 180 * 2.83464567, row_height * 2.83464567, fill=True, stroke=False)
+                
+                c.setFillColor(black)
+                
+                # Datos formateados
+                cupo_hora = f"Cupo {appt.get('numero_cupo')} - {appt.get('hora')}"
+                hcl = appt.get("hcl", "N/A")
+                paciente = f"{appt.get('patient_name')} ({appt.get('dni')})"
+                servicio = appt.get("service_name", "N/A")
+                medico = appt.get("professional_name", "N/A")
+                
+                # Truncar cadenas
+                if len(paciente) > 30:
+                    paciente = paciente[:27] + "..."
+                if len(servicio) > 22:
+                    servicio = servicio[:19] + "..."
+                if len(medico) > 22:
+                    medico = medico[:19] + "..."
+                
+                draw_text(20, current_y + 5, cupo_hora, font_size=8)
+                draw_text(45, current_y + 5, hcl, font_size=8, bold=True)
+                draw_text(70, current_y + 5, paciente, font_size=8)
+                draw_text(125, current_y + 5, servicio, font_size=8)
+                draw_text(165, current_y + 5, medico, font_size=8)
+                
+                # Línea inferior de la fila
+                draw_grid_line(15, current_y + row_height, 195, current_y + row_height, r=0.85, g=0.85, b=0.85)
+                
+                current_y += row_height
+                
+            c.showPage()
+            
         c.save()
         buffer.seek(0)
         return buffer.getvalue()
