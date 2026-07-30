@@ -573,6 +573,21 @@
             }
         }
 
+        function refreshAutocomplete(selectId) {
+            const selectEl = document.getElementById(selectId);
+            if (!selectEl) return;
+            const wrapper = selectEl.parentNode;
+            if (!wrapper || !wrapper.classList.contains('autocomplete-wrapper')) return;
+            const input = wrapper.querySelector('.autocomplete-input');
+            if (input) {
+                if (selectEl.selectedIndex >= 0 && selectEl.value) {
+                    input.value = selectEl.options[selectEl.selectedIndex].text;
+                } else {
+                    input.value = '';
+                }
+            }
+        }
+
         // JS Sidebar Toggle & Mobile Overlay
         document.addEventListener("DOMContentLoaded", () => {
             const sidebar = document.querySelector(".sidebar");

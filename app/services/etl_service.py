@@ -75,6 +75,10 @@ class EtlService:
             mysql_db.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
             mysql_db.commit()
 
+            # Cargar profesiones existentes para prevenir fallos de Clave Foránea (FK 1452)
+            from app.models.professional import Profesion
+            existing_profesiones = {p.id_profesion for p in mysql_db.query(Profesion.id_profesion).all()}
+
             csv_path = _get_csv_path("profesionales.csv")
             count = 0
             with open(csv_path, "r", encoding="utf-8") as f:
@@ -83,6 +87,18 @@ class EtlService:
                 for row in reader:
                     if not row:
                         continue
+                    prof_code = row[6].strip() if row[6] else "01"
+                    if prof_code not in existing_profesiones:
+                        # Crear automáticamente la profesión faltante para mantener integridad FK
+                        new_prof = Profesion(
+                            id_profesion=prof_code,
+                            descripcion_profesion=f"PROFESIONAL SALUD ({prof_code})",
+                            id_colegio="00"
+                        )
+                        mysql_db.add(new_prof)
+                        mysql_db.commit()
+                        existing_profesiones.add(prof_code)
+
                     p = Professional(
                         id=int(row[0]),
                         nombres=row[1],
@@ -90,7 +106,7 @@ class EtlService:
                         apellido_materno=row[3],
                         id_tipo_documento=int(row[4]),
                         numero_documento=row[5],
-                        id_profesion=row[6],
+                        id_profesion=prof_code,
                         numero_colegiatura=row[7] if row[7] else None,
                         activo=bool(int(row[8])) if row[8] else True
                     )
@@ -124,17 +140,23 @@ class EtlService:
                 for row in reader:
                     if not row:
                         continue
-                    dob = datetime.strptime(row[7], "%Y-%m-%d").date() if row[7] else None
+                    dob = datetime(1990, 1, 1).date()
+                    if row[7] and row[7].strip():
+                        try:
+                            dob = datetime.strptime(row[7].strip(), "%Y-%m-%d").date()
+                        except ValueError:
+                            dob = datetime(1990, 1, 1).date()
+
                     pat = Patient(
                         id=int(row[0]),
-                        nro_historia_clinica=row[1],
-                        id_tipo_documento=int(row[2]),
+                        nro_historia_clinica=row[1] if row[1] else f"H-{row[3]}",
+                        id_tipo_documento=int(row[2]) if row[2] else 1,
                         numero_documento=row[3],
-                        nombres=row[4],
-                        apellido_paterno=row[5],
-                        apellido_materno=row[6],
+                        nombres=row[4] if row[4] else "S/N",
+                        apellido_paterno=row[5] if row[5] else "S/A",
+                        apellido_materno=row[6] if row[6] else "",
                         fecha_nacimiento=dob,
-                        sexo=row[8],
+                        sexo=row[8] if row[8] else "M",
                         grupo_sanguineo=row[9] if row[9] else None,
                         factor_rh=row[10] if row[10] else None,
                         domicilio_actual=row[11] if row[11] else None,

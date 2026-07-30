@@ -5,7 +5,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from app.database import get_db
 from app.models.patient import Patient, Financiador
 from app.models.appointment import Service, ProgramacionTurno, Referencia, AutorizacionConvenio, Appointment
@@ -1612,6 +1612,338 @@ def toggle_turno(turno_id: int, request: Request, db: Session = Depends(get_db))
     except Exception as e:
         db.rollback()
         return {"status": "error", "detail": f"Error: {str(e)}"}
+
+@router.post("/admin/turnos/save-batch")
+async def save_batch_turnos(request: Request, db: Session = Depends(get_db)):
+    """Crea agendas médicas masivas/mensuales para un rango de fechas y días de semana."""
+    if not request.session.get("user_id"):
+        return {"status": "error", "detail": "Sesión expirada."}
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
+        return {"status": "error", "detail": "Permisos insuficientes."}
+        
+    form_data = await request.form()
+    service_id = int(form_data.get("id_servicio"))
+    prof_id = int(form_data.get("id_profesional"))
+    start_date_str = form_data.get("start_date")
+    end_date_str = form_data.get("end_date")
+    days_str = form_data.get("days_of_week", "") # "0,1,2,3,4"
+    turno = form_data.get("turno").upper() # MAÑANA, TARDE, NOCHE
+    hora_ini_str = form_data.get("hora_inicio")
+    hora_fin_str = form_data.get("hora_fin")
+    cupos = int(form_data.get("cupos_totales"))
+    intervalo = int(form_data.get("intervalo_minutos"))
+    skip_conflicts = form_data.get("skip_conflicts", "true").lower() == "true"
+    
+    # 0. Validar cupos mínimos
+    from app.models.tracking import SystemConfig
+    cfg_min = db.query(SystemConfig).filter_by(clave="MIN_CUPOS_TURNO").first()
+    min_cupos = int(cfg_min.valor.strip()) if cfg_min else 16
+    if cupos < min_cupos:
+        return {"status": "error", "detail": f"El número de cupos totales ({cupos}) no puede ser menor al mínimo configurado ({min_cupos})."}
+        
+    start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+    end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+    if start_date > end_date:
+        return {"status": "error", "detail": "La fecha de inicio debe ser anterior o igual a la fecha fin."}
+        
+    hora_inicio = datetime.strptime(hora_ini_str, "%H:%M").time()
+    hora_fin = datetime.strptime(hora_fin_str, "%H:%M").time()
+    
+    selected_days = [int(d.strip()) for d in days_str.split(",") if d.strip().isdigit()]
+    if not selected_days:
+        return {"status": "error", "detail": "Debe seleccionar al menos un día de la semana."}
+        
+    srv = db.query(Service).filter_by(id=service_id, activo=True).first()
+    if not srv:
+        return {"status": "error", "detail": "La especialidad seleccionada no existe o está inactiva."}
+        
+    prof = db.query(Professional).filter_by(id=prof_id, activo=True).first()
+    if not prof:
+        return {"status": "error", "detail": "El profesional seleccionado no existe o está de baja."}
+        
+    if srv not in prof.servicios:
+        return {"status": "error", "detail": f"El profesional {prof.full_name} no está asignado a la especialidad {srv.nombre}."}
+        
+    created_turnos = []
+    skipped_details = []
+    curr_date = start_date
+    
+    while curr_date <= end_date:
+        if curr_date.weekday() in selected_days:
+            clash = db.query(ProgramacionTurno).filter(
+                ProgramacionTurno.id_profesional == prof_id,
+                ProgramacionTurno.fecha == curr_date,
+                ProgramacionTurno.turno == turno,
+                ProgramacionTurno.estado == "ACTIVO"
+            ).first()
+            
+            if clash:
+                reason = f"El día {curr_date.strftime('%Y-%m-%d')} ya tiene turno activo en {clash.servicio.nombre}."
+                if skip_conflicts:
+                    skipped_details.append(reason)
+                else:
+                    db.rollback()
+                    return {"status": "error", "detail": f"Conflicto detectado: {reason}"}
+            else:
+                new_turno = ProgramacionTurno(
+                    id_profesional=prof_id,
+                    id_servicio=service_id,
+                    fecha=curr_date,
+                    hora_inicio=hora_inicio,
+                    hora_fin=hora_fin,
+                    cupos_totales=cupos,
+                    cupos_disponibles=cupos,
+                    intervalo_minutos=intervalo,
+                    estado="ACTIVO",
+                    turno=turno
+                )
+                db.add(new_turno)
+                created_turnos.append(curr_date.strftime("%Y-%m-%d"))
+        curr_date += timedelta(days=1)
+        
+    if not created_turnos:
+        db.rollback()
+        return {
+            "status": "warning",
+            "detail": "No se creó ningún turno. Todas las fechas seleccionadas se omitieron por conflicto de horario.",
+            "skipped_details": skipped_details
+        }
+        
+    try:
+        db.commit()
+        msg = f"Se registraron exitosamente {len(created_turnos)} turnos médicos."
+        if skipped_details:
+            msg += f" (Se omitieron {len(skipped_details)} fechas por conflicto)."
+        return {
+            "status": "success",
+            "message": msg,
+            "created_count": len(created_turnos),
+            "skipped_count": len(skipped_details),
+            "skipped_details": skipped_details
+        }
+    except Exception as e:
+        db.rollback()
+        return {"status": "error", "detail": f"Error al guardar lote: {str(e)}"}
+
+@router.get("/admin/turnos/{turno_id}/contingency-options")
+def get_contingency_options(turno_id: int, request: Request, db: Session = Depends(get_db)):
+    """Retorna las opciones de reasignación (cross-especialidad) y médicos/turnos disponibles para gestionar una contingencia."""
+    if not request.session.get("user_id"):
+        return {"status": "error", "detail": "Sesión expirada."}
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
+        return {"status": "error", "detail": "Permisos insuficientes."}
+        
+    prog = db.query(ProgramacionTurno).filter_by(id=turno_id).first()
+    if not prog:
+        return {"status": "error", "detail": "Programación de turno no encontrada."}
+        
+    citas_activas = db.query(Appointment).filter(
+        Appointment.id_programacion == turno_id,
+        Appointment.estado.in_(["RESERVADA", "CONFIRMADA"])
+    ).count()
+    
+    # Médicos activos de toda la institución (con sus especialidades indicadas)
+    all_profs = db.query(Professional).filter_by(activo=True).all()
+    substitutes = []
+    for p in all_profs:
+        if p.id == prog.id_profesional:
+            continue
+        serv_names = ", ".join([s.nombre for s in p.servicios]) if p.servicios else "Sin especialidad"
+        substitutes.append({
+            "id": p.id,
+            "name": f"{p.full_name} ({serv_names})",
+            "colegiatura": p.numero_colegiatura,
+            "is_same_service": any(s.id == prog.id_servicio for s in p.servicios)
+        })
+    
+    substitutes.sort(key=lambda x: (not x["is_same_service"], x["name"]))
+    
+    # Turnos activos de cualquier especialidad desde la fecha del turno en adelante
+    other_turnos = db.query(ProgramacionTurno).filter(
+        ProgramacionTurno.id != prog.id,
+        ProgramacionTurno.fecha >= prog.fecha,
+        ProgramacionTurno.estado == "ACTIVO"
+    ).order_by(ProgramacionTurno.fecha.asc(), ProgramacionTurno.hora_inicio.asc()).all()
+    
+    target_turnos = []
+    for t in other_turnos:
+        target_turnos.append({
+            "id": t.id,
+            "fecha": t.fecha.strftime("%Y-%m-%d"),
+            "turno": t.turno,
+            "servicio": t.servicio.nombre,
+            "profesional": t.profesional.full_name,
+            "cupos_disponibles": t.cupos_disponibles,
+            "cupos_totales": t.cupos_totales,
+            "horario": f"{t.hora_inicio.strftime('%H:%M')} - {t.hora_fin.strftime('%H:%M')}",
+            "is_same_service": (t.id_servicio == prog.id_servicio)
+        })
+        
+    return {
+        "status": "success",
+        "turno": {
+            "id": prog.id,
+            "fecha": prog.fecha.strftime("%Y-%m-%d"),
+            "turno": prog.turno,
+            "profesional": prog.profesional.full_name,
+            "servicio": prog.servicio.nombre,
+            "citas_activas_count": citas_activas
+        },
+        "profesionales_sustitutos": substitutes,
+        "turnos_destino": target_turnos
+    }
+
+@router.post("/admin/turnos/{turno_id}/contingency-reassign")
+async def process_contingency_reassign(turno_id: int, request: Request, db: Session = Depends(get_db)):
+    """Procesa la contingencia de un turno (Sustitución Médica o Reprogramación Masiva con Fraccionamiento Inteligente)."""
+    if not request.session.get("user_id"):
+        return {"status": "error", "detail": "Sesión expirada."}
+    if "gestionar_agenda_turnos" not in request.session.get("permissions", []):
+        return {"status": "error", "detail": "Permisos insuficientes."}
+        
+    prog = db.query(ProgramacionTurno).filter_by(id=turno_id).first()
+    if not prog:
+        return {"status": "error", "detail": "Programación de turno no encontrada."}
+        
+    form_data = await request.form()
+    action_type = form_data.get("action_type") # "SUSTITUIR_PROFESIONAL" o "REPROGRAMAR_LOTE"
+    motivo = form_data.get("motivo", "").strip() or "Ausencia por contingencia"
+    
+    if action_type == "SUSTITUIR_PROFESIONAL":
+        sub_id_str = form_data.get("id_profesional_sustituto")
+        if not sub_id_str:
+            return {"status": "error", "detail": "Debe seleccionar un profesional sustituto."}
+        sub_id = int(sub_id_str)
+        
+        sub_prof = db.query(Professional).filter_by(id=sub_id, activo=True).first()
+        if not sub_prof:
+            return {"status": "error", "detail": "El profesional sustituto seleccionado no está activo."}
+            
+        clash = db.query(ProgramacionTurno).filter(
+            ProgramacionTurno.id_profesional == sub_id,
+            ProgramacionTurno.fecha == prog.fecha,
+            ProgramacionTurno.turno == prog.turno,
+            ProgramacionTurno.estado == "ACTIVO",
+            ProgramacionTurno.id != prog.id
+        ).first()
+        if clash:
+            return {"status": "error", "detail": f"El profesional sustituto {sub_prof.full_name} ya tiene un turno activo asignado en la misma fecha y horario."}
+            
+        prog.id_profesional_sustituto = sub_id
+        prog.estado = "SUSTITUIDO"
+        prog.motivo_contingencia = motivo
+        
+        try:
+            db.commit()
+            return {
+                "status": "success",
+                "message": f"Se asignó a {sub_prof.full_name} como sustituto del turno para el día {prog.fecha.strftime('%Y-%m-%d')}."
+            }
+        except Exception as e:
+            db.rollback()
+            return {"status": "error", "detail": f"Error al procesar sustitución: {str(e)}"}
+            
+    elif action_type == "REPROGRAMAR_LOTE":
+        target_turno_id_str = form_data.get("id_turno_destino")
+        if not target_turno_id_str:
+            return {"status": "error", "detail": "Debe seleccionar un turno de destino principal."}
+        target_turno_id = int(target_turno_id_str)
+        
+        allow_extra = form_data.get("allow_extra_slots", "true").lower() == "true"
+        sec_target_id_str = form_data.get("id_turno_destino_secundario")
+        
+        target_turno = db.query(ProgramacionTurno).filter_by(id=target_turno_id, estado="ACTIVO").first()
+        if not target_turno:
+            return {"status": "error", "detail": "El turno destino principal no existe o está inactivo."}
+            
+        citas_activas = db.query(Appointment).filter(
+            Appointment.id_programacion == turno_id,
+            Appointment.estado.in_(["RESERVADA", "CONFIRMADA"])
+        ).all()
+        
+        total_citas = len(citas_activas)
+        available_target = target_turno.cupos_disponibles
+        
+        sec_target_turno = None
+        if sec_target_id_str and sec_target_id_str.strip().isdigit():
+            sec_target_id = int(sec_target_id_str)
+            sec_target_turno = db.query(ProgramacionTurno).filter_by(id=sec_target_id, estado="ACTIVO").first()
+            
+        if total_citas > available_target and not allow_extra and not sec_target_turno:
+            return {
+                "status": "error",
+                "detail": f"La agenda destino seleccionada sólo cuenta con {available_target} cupos disponibles para {total_citas} citas. Active 'Permitir cupos adicionales por emergencia' o seleccione una 2da agenda destino para fraccionar."
+            }
+            
+        prog.estado = "CONTINGENCIA"
+        prog.motivo_contingencia = motivo
+        user_id = request.session.get("user_id")
+        
+        reprogramed_primary = 0
+        reprogramed_extra = 0
+        reprogramed_sec = 0
+        
+        for idx, cita in enumerate(citas_activas):
+            if idx < available_target:
+                dest_shift = target_turno
+                is_extra = False
+                reprogramed_primary += 1
+            else:
+                if allow_extra or not sec_target_turno:
+                    dest_shift = target_turno
+                    is_extra = True
+                    reprogramed_extra += 1
+                else:
+                    dest_shift = sec_target_turno
+                    is_extra = False
+                    reprogramed_sec += 1
+            
+            if not is_extra:
+                new_cupo = dest_shift.cupos_totales - dest_shift.cupos_disponibles + 1
+                dest_shift.cupos_disponibles = max(0, dest_shift.cupos_disponibles - 1)
+            else:
+                dest_shift.cupos_totales += 1
+                new_cupo = dest_shift.cupos_totales
+                
+            fecha_hora_destino = datetime.combine(dest_shift.fecha, dest_shift.hora_inicio) + timedelta(minutes=(new_cupo - 1) * dest_shift.intervalo_minutos)
+            
+            new_cita = Appointment(
+                id_paciente=cita.id_paciente,
+                id_programacion=dest_shift.id,
+                fecha_hora=fecha_hora_destino,
+                numero_cupo=new_cupo,
+                id_financiador=cita.id_financiador,
+                id_referencia=cita.id_referencia,
+                id_autorizacion_convenio=cita.id_autorizacion_convenio,
+                estado="RESERVADA",
+                es_cita_web=cita.es_cita_web,
+                es_adicional=is_extra,
+                created_by=user_id,
+                updated_by=user_id
+            )
+            db.add(new_cita)
+            db.flush()
+            
+            cita.estado = "REPROGRAMADA"
+            cita.id_cita_reprogramada = new_cita.id
+            cita.updated_by = user_id
+            
+        try:
+            db.commit()
+            msg = f"Turno marcado como CONTINGENCIA. Se trasladaron {total_citas} citas exitosamente."
+            if reprogramed_extra > 0:
+                msg += f" ({reprogramed_primary} en cupos normales y {reprogramed_extra} en cupos adicionales por contingencia médica)."
+            elif reprogramed_sec > 0:
+                msg += f" ({reprogramed_primary} en la 1ra agenda destino [{target_turno.servicio.nombre}] y {reprogramed_sec} en la 2da agenda destino [{sec_target_turno.servicio.nombre}])."
+            return {
+                "status": "success",
+                "message": msg
+            }
+        except Exception as e:
+            db.rollback()
+            return {"status": "error", "detail": f"Error en reprogramación masiva: {str(e)}"}
+    else:
+        return {"status": "error", "detail": "Tipo de acción de contingencia inválida."}
 
 @router.get("/admin/turnos/export-pdf")
 def export_pdf_calendar(request: Request, db: Session = Depends(get_db)):

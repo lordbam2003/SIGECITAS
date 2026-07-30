@@ -254,6 +254,10 @@ def clear_local_database(db):
         for t in tables:
             print(f"Borrando tabla: {t}")
             db.execute(text(f"TRUNCATE TABLE {t}"))
+        try:
+            db.execute(text("ALTER TABLE pacientes MODIFY COLUMN fecha_nacimiento DATE NULL"))
+        except Exception:
+            pass
         db.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
         db.commit()
         print("Base de datos local MySQL limpiada exitosamente.")
@@ -337,13 +341,42 @@ def seed_basic_catalogs(db):
         print("Archivo de profesiones no encontrado. Cargando fallback básico...")
         fallback_prof = [
             ('01', 'MEDICO GENERAL', '01'),
-            ('23', 'OBSTETRA', '05'),
+            ('02', 'QUIMICO FARMACEUTICO', '02'),
+            ('03', 'CIRUJANO DENTISTA / ODONTOLOGO', '03'),
+            ('04', 'BIOLOGO', '04'),
+            ('05', 'OBSTETRA', '05'),
+            ('06', 'ENFERMERA (O)', '06'),
+            ('07', 'TRABAJADOR SOCIAL', '07'),
+            ('08', 'PSICOLOGO', '08'),
+            ('09', 'TECNOLOGO MEDICO', '09'),
+            ('10', 'NUTRICIONISTA', '10'),
+            ('11', 'MEDICO VETERINARIO', '11'),
+            ('12', 'INGENIERO', '12'),
+            ('13', 'TECNICO EN ENFERMERIA', '00'),
+            ('14', 'TECNICO EN LABORATORIO', '00'),
+            ('15', 'TECNICO EN FARMACIA', '00'),
+            ('16', 'TECNICO EN RADIOLOGIA', '00'),
+            ('17', 'AUXILIAR DE ENFERMERIA', '00'),
+            ('18', 'ASISTENTE SOCIAL', '07'),
+            ('19', 'CIRUJANO DENTISTA', '03'),
+            ('20', 'SANITARIO', '00'),
+            ('21', 'INSPECTOR SANITARIO', '00'),
+            ('22', 'QUIMICO', '02'),
+            ('23', 'OBSTETRIZ', '05'),
             ('24', 'NUTRICIONISTA', '10'),
+            ('25', 'ESTADISTICO', '00'),
+            ('26', 'EDUCADOR', '00'),
+            ('27', 'ADMINISTRADOR', '00'),
             ('28', 'PSICOLOGO', '08'),
-            ('29', 'ENFERMERA (O)', '06')
+            ('29', 'ENFERMERA (O)', '06'),
+            ('30', 'PROMOTOR DE SALUD', '00'),
+            ('42', 'OTROS SERVICIOS DE SALUD', '00'),
+            ('99', 'PERSONAL ADMINISTRATIVO / OTROS', '00')
         ]
         for id_prof, desc, col in fallback_prof:
-            db.add(Profesion(id_profesion=id_prof, descripcion_profesion=desc, id_colegio=col))
+            exist = db.query(Profesion).filter_by(id_profesion=id_prof).first()
+            if not exist:
+                db.add(Profesion(id_profesion=id_prof, descripcion_profesion=desc, id_colegio=col))
         db.commit()
 
 def seed_security_and_config(db):

@@ -30,7 +30,7 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label font-weight-bold text-secondary">Profesional</label>
-                        <select name="prof_id" class="form-select">
+                        <select id="admin-turnos-prof-filter" name="prof_id" class="form-select">
                             <option value="">Todos (Activos)</option>
                             {% for p in active_professionals %}
                                 <option value="{{ p.id }}" {% if prof_id == p.id|string %}selected{% endif %}>{{ p.full_name }}</option>
@@ -47,11 +47,14 @@
                                 Limpiar Filtros
                             </a>
                         </div>
-                        <div class="d-flex gap-2">
+                        <div class="d-flex gap-2 flex-wrap">
                             <button type="button" class="btn btn-outline-danger px-3" style="border-radius: 10px;" onclick="downloadCalendarPDF();">
                                 <i class="fa-solid fa-file-pdf me-1"></i> Descargar Calendario
                             </button>
-                            <button type="button" class="btn btn-success px-4" style="border-radius: 10px;" onclick="openCreateTurnoModal();">
+                            <button type="button" class="btn btn-primary px-3" style="border-radius: 10px;" onclick="openBatchTurnoModal();">
+                                <i class="fa-solid fa-calendar-days me-1"></i> Programación Mensual / Lote
+                            </button>
+                            <button type="button" class="btn btn-success px-3" style="border-radius: 10px;" onclick="openCreateTurnoModal();">
                                 <i class="fa-solid fa-plus me-1"></i> Programar Turno
                             </button>
                         </div>
@@ -118,8 +121,12 @@
                                 <td>
                                     {% if t.estado == 'ACTIVO' %}
                                         <span class="badge bg-success px-3 py-2" style="border-radius: 20px;">ACTIVO</span>
+                                    {% elif t.estado == 'SUSTITUIDO' %}
+                                        <span class="badge bg-warning text-dark px-3 py-2" style="border-radius: 20px;" title="Sustituto: {{ t.profesional_sustituto.full_name if t.profesional_sustituto else '' }}">SUSTITUIDO</span>
+                                    {% elif t.estado == 'CONTINGENCIA' %}
+                                        <span class="badge bg-danger px-3 py-2" style="border-radius: 20px;">CONTINGENCIA</span>
                                     {% else %}
-                                        <span class="badge bg-danger px-3 py-2" style="border-radius: 20px;">SUSPENDIDO</span>
+                                        <span class="badge bg-secondary px-3 py-2" style="border-radius: 20px;">SUSPENDIDO</span>
                                     {% endif %}
                                 </td>
                                 <td class="text-end">
@@ -127,7 +134,10 @@
                                             onclick="openEditTurnoModal({{ t.id }}, {{ t.id_servicio }}, {{ t.id_profesional }}, '{{ t.fecha.strftime('%Y-%m-%d') }}', '{{ t.turno }}', '{{ t.hora_inicio.strftime('%H:%M') }}', '{{ t.hora_fin.strftime('%H:%M') }}', {{ t.cupos_totales }}, {{ t.intervalo_minutos }})">
                                         <i class="fa-solid fa-pen-to-square"></i>
                                     </button>
-                                    {% if t.estado == 'ACTIVO' %}
+                                    <button class="btn btn-sm btn-outline-warning border-0 p-2 ms-1 text-dark" title="Gestionar Contingencia / Sustitución" onclick="openContingencyModal({{ t.id }})">
+                                        <i class="fa-solid fa-triangle-exclamation"></i>
+                                    </button>
+                                    {% if t.estado == 'ACTIVO' or t.estado == 'SUSTITUIDO' %}
                                         <button class="btn btn-sm btn-outline-danger border-0 p-2 ms-1" title="Suspender Turno" onclick="toggleTurnoStatus({{ t.id }}, 'suspender')">
                                             <i class="fa-solid fa-ban"></i>
                                         </button>
@@ -230,16 +240,227 @@
         </div>
     </div>
 </div>
+
+<!-- Modal Programación Mensual / Lote -->
+<div class="modal fade" id="batchTurnoModal" tabindex="-1" aria-labelledby="batchTurnoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-primary" id="batchTurnoModalLabel">
+                    <i class="fa-solid fa-calendar-days me-2"></i>Programación Mensual / Recurrente de Turnos
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="batch-turno-form" onsubmit="event.preventDefault(); saveBatchTurnos();">
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Especialidad / Servicio <span class="text-danger">*</span></label>
+                            <select id="batch-service-id" name="id_servicio" class="form-select" onchange="loadProfessionalsForBatch(this.value);" required>
+                                <option value="">Seleccione especialidad...</option>
+                                {% for s in active_services %}
+                                    <option value="{{ s.id }}">{{ s.nombre }} ({{ s.codigo_ups }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Médico Profesional <span class="text-danger">*</span></label>
+                            <select id="batch-prof-id" name="id_profesional" class="form-select" required disabled>
+                                <option value="">Seleccione primero la especialidad...</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Fecha Inicio <span class="text-danger">*</span></label>
+                            <input type="date" id="batch-start-date" name="start_date" class="form-control" required onchange="calculateBatchPreview();">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Fecha Fin <span class="text-danger">*</span></label>
+                            <input type="date" id="batch-end-date" name="end_date" class="form-control" required onchange="calculateBatchPreview();">
+                            <div class="mt-1 d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 text-nowrap" style="font-size: 0.75rem;" onclick="setBatchMonthPreset('current');">Este Mes</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 text-nowrap" style="font-size: 0.75rem;" onclick="setBatchMonthPreset('next');">Mes Siguiente</button>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label font-weight-bold d-block">Días de la Semana a Programar <span class="text-danger">*</span></label>
+                            <div class="d-flex gap-2 flex-wrap align-items-center">
+                                <button type="button" class="btn btn-outline-primary day-pill active" data-day="0" onclick="toggleDayPill(this);">Lunes</button>
+                                <button type="button" class="btn btn-outline-primary day-pill active" data-day="1" onclick="toggleDayPill(this);">Martes</button>
+                                <button type="button" class="btn btn-outline-primary day-pill active" data-day="2" onclick="toggleDayPill(this);">Miércoles</button>
+                                <button type="button" class="btn btn-outline-primary day-pill active" data-day="3" onclick="toggleDayPill(this);">Jueves</button>
+                                <button type="button" class="btn btn-outline-primary day-pill active" data-day="4" onclick="toggleDayPill(this);">Viernes</button>
+                                <button type="button" class="btn btn-outline-primary day-pill" data-day="5" onclick="toggleDayPill(this);">Sábado</button>
+                                <button type="button" class="btn btn-outline-primary day-pill" data-day="6" onclick="toggleDayPill(this);">Domingo</button>
+                                
+                                <div class="ms-auto d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-light text-muted" style="font-size: 0.75rem;" onclick="setDaysPreset('weekdays');">Lun - Vie</button>
+                                    <button type="button" class="btn btn-sm btn-light text-muted" style="font-size: 0.75rem;" onclick="setDaysPreset('all');">Todos</button>
+                                </div>
+                            </div>
+                            <input type="hidden" id="batch-days-str" name="days_of_week" value="0,1,2,3,4">
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label font-weight-bold">Turno <span class="text-danger">*</span></label>
+                            <select id="batch-turno" name="turno" class="form-select" onchange="autoFillBatchHours(this.value);" required>
+                                <option value="MAÑANA">Mañana</option>
+                                <option value="TARDE">Tarde</option>
+                                <option value="NOCHE">Noche</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label font-weight-bold">Hora Inicio <span class="text-danger">*</span></label>
+                            <input type="time" id="batch-hora-inicio" name="hora_inicio" class="form-control" value="08:00" required>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label font-weight-bold">Hora Fin <span class="text-danger">*</span></label>
+                            <input type="time" id="batch-hora-fin" name="hora_fin" class="form-control" value="13:00" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Cupos Ofertados / Día <span class="text-danger">*</span></label>
+                            <input type="number" id="batch-cupos" name="cupos_totales" class="form-control" value="20" min="1" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Intervalo de Cita (Min) <span class="text-danger">*</span></label>
+                            <input type="number" id="batch-intervalo" name="intervalo_minutos" class="form-control" value="15" min="1" required>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="batch-skip-conflicts" name="skip_conflicts" value="true" checked>
+                                <label class="form-check-label font-weight-bold" for="batch-skip-conflicts">
+                                    Omitir automáticamente fechas en conflicto (si el médico ya cuenta con agenda activa ese día)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="alert alert-info py-2 px-3 mb-0 border-0" style="border-radius: 10px; font-size: 0.85rem;" id="batch-preview-alert">
+                                <i class="fa-solid fa-circle-info me-1"></i>
+                                <span id="batch-preview-text">Seleccione el rango de fechas para calcular la cantidad de agendas a generar.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4" style="border-radius: 10px;" id="btn-save-batch-turno">
+                        <i class="fa-solid fa-calendar-check me-1"></i> Generar Agendas en Lote
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Gestión de Contingencia / Reasignación -->
+<div class="modal fade" id="contingencyModal" tabindex="-1" aria-labelledby="contingencyModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 16px; border: none;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title font-weight-bold text-danger" id="contingencyModalLabel">
+                    <i class="fa-solid fa-triangle-exclamation me-2"></i>Gestión de Contingencia / Reasignación
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="contingency-form" onsubmit="event.preventDefault(); submitContingency();">
+                <input type="hidden" id="contingency-turno-id" name="turno_id">
+                <div class="modal-body p-4">
+                    <div id="contingency-summary-box" class="alert alert-warning border-0 p-3 mb-3" style="border-radius: 12px;">
+                        <div class="fw-bold" id="ctg-info-title">Cargando datos del turno...</div>
+                        <div class="small text-muted" id="ctg-info-details"></div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Motivo de Contingencia <span class="text-danger">*</span></label>
+                        <input type="text" id="ctg-motivo" name="motivo" class="form-control" placeholder="Ej: Inasistencia por salud, Cierre consultorio, etc." required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold">Modalidad de Solución <span class="text-danger">*</span></label>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="action_type" id="act-substituir" value="SUSTITUIR_PROFESIONAL" checked onchange="toggleContingencyMode();">
+                            <label class="form-check-label font-weight-bold text-dark" for="act-substituir">
+                                1. Asignar Profesional Sustituto (Mantiene citas en la misma fecha)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="action_type" id="act-reprogramar" value="REPROGRAMAR_LOTE" onchange="toggleContingencyMode();">
+                            <label class="form-check-label font-weight-bold text-dark" for="act-reprogramar">
+                                2. Reprogramar Masivamente Citas (Traslada citas a otro turno disponible)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="panel-substitucion" class="p-3 bg-light rounded-3 mb-3">
+                        <label class="form-label font-weight-bold text-secondary">Seleccione Médico Sustituto <span class="text-danger">*</span></label>
+                        <select id="ctg-prof-substitutos" name="id_profesional_sustituto" class="form-select">
+                            <option value="">Cargando profesionales de la especialidad...</option>
+                        </select>
+                    </div>
+
+                    <div id="panel-reprogramacion" class="p-3 bg-light rounded-3 mb-3 d-none">
+                        <div class="mb-3">
+                            <label class="form-label font-weight-bold text-secondary">Agenda Médica Destino Principal <span class="text-danger">*</span></label>
+                            <select id="ctg-turnos-destino" name="id_turno_destino" class="form-select" onchange="checkContingencyCapacity();">
+                                <option value="">Cargando agendas disponibles...</option>
+                            </select>
+                        </div>
+
+                        <!-- Alerta de Capacidad y Fraccionamiento Inteligente -->
+                        <div id="ctg-overcapacity-panel" class="alert alert-info border-0 p-3 mb-3 d-none" style="border-radius: 10px; font-size: 0.85rem;">
+                            <div class="fw-bold text-dark mb-1" id="ctg-overcapacity-msg">
+                                <i class="fa-solid fa-circle-exclamation text-warning me-1"></i>
+                                Capacidad ajustada: Citas activas exceden los cupos normales disponibles.
+                            </div>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="ctg-allow-extra" name="allow_extra_slots" value="true" checked onchange="toggleSecondaryTurnPanel();">
+                                <label class="form-check-label font-weight-bold text-dark" for="ctg-allow-extra">
+                                    Permitir cupos adicionales por emergencia en el mismo turno
+                                </label>
+                            </div>
+
+                            <div id="ctg-sec-turn-box" class="mt-3 pt-2 border-top border-secondary border-opacity-25 d-none">
+                                <label class="form-label font-weight-bold text-secondary">2da Agenda Médica Destino (Fraccionamiento) <span class="text-danger">*</span></label>
+                                <select id="ctg-turnos-destino-secundario" name="id_turno_destino_secundario" class="form-select">
+                                    <option value="">Seleccione 2da agenda para el sobrante de citas...</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius: 10px;">Cancelar</button>
+                    <button type="submit" class="btn btn-danger px-4" style="border-radius: 10px;" id="btn-submit-contingency">
+                        <i class="fa-solid fa-check me-1"></i> Aplicar Contingencia
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
     let createTurnoModal = null;
+    let batchTurnoModal = null;
+    let contingencyModal = null;
     let currentPageTurnos = 1;
     const itemsPerPage = 15;
 
     document.addEventListener("DOMContentLoaded", () => {
         createTurnoModal = new bootstrap.Modal(document.getElementById('createTurnoModal'));
+        batchTurnoModal = new bootstrap.Modal(document.getElementById('batchTurnoModal'));
+        contingencyModal = new bootstrap.Modal(document.getElementById('contingencyModal'));
         
         // Colocar la fecha de mañana por defecto en el selector de fecha del modal
         const tomorrow = new Date();
@@ -253,10 +474,370 @@
         });
         showPageRows("turno-row", currentPageTurnos);
 
-        // Autocompletes de servicios
+        // Autocompletes de servicios y profesionales
         initAutocomplete("admin-turnos-service-filter", "Buscar especialidad...");
         initAutocomplete("modal-service-id", "Buscar especialidad...");
+        initAutocomplete("batch-service-id", "Buscar especialidad...");
+        initAutocomplete("admin-turnos-prof-filter", "Buscar médico...");
+        initAutocomplete("modal-prof-id", "Buscar médico...");
+        initAutocomplete("batch-profesional", "Buscar médico...");
+        initAutocomplete("ctg-prof-substitutos", "Buscar médico sustituto...");
+        initAutocomplete("ctg-turnos-destino", "Buscar agenda destino...");
+        initAutocomplete("ctg-turnos-destino-secundario", "Buscar 2da agenda...");
     });
+
+    // === LÓGICA DE PROGRAMACIÓN MENSUAL / MASIVA ===
+    function openBatchTurnoModal() {
+        document.getElementById("batch-turno-form").reset();
+        document.getElementById("batch-prof-id").disabled = true;
+        document.getElementById("batch-prof-id").innerHTML = '<option value="">Seleccione primero la especialidad...</option>';
+        
+        setBatchMonthPreset('current');
+        setDaysPreset('weekdays');
+        autoFillBatchHours("MAÑANA");
+        
+        batchTurnoModal.show();
+    }
+
+    function setBatchMonthPreset(type) {
+        const now = new Date();
+        let year = now.getFullYear();
+        let month = now.getMonth();
+        
+        if (type === 'next') {
+            month += 1;
+            if (month > 11) {
+                month = 0;
+                year += 1;
+            }
+        }
+        
+        const firstDay = new Date(year, month, 1);
+        const lastDay = new Date(year, month + 1, 0);
+        
+        const formatDate = (d) => {
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        };
+        
+        document.getElementById("batch-start-date").value = formatDate(firstDay);
+        document.getElementById("batch-end-date").value = formatDate(lastDay);
+        calculateBatchPreview();
+    }
+
+    function toggleDayPill(btn) {
+        btn.classList.toggle("active");
+        updateSelectedDaysHiddenInput();
+        calculateBatchPreview();
+    }
+
+    function setDaysPreset(preset) {
+        const pills = document.querySelectorAll(".day-pill");
+        pills.forEach(p => {
+            const day = parseInt(p.getAttribute("data-day"));
+            if (preset === 'weekdays') {
+                if (day >= 0 && day <= 4) p.classList.add("active");
+                else p.classList.remove("active");
+            } else if (preset === 'all') {
+                p.classList.add("active");
+            }
+        });
+        updateSelectedDaysHiddenInput();
+        calculateBatchPreview();
+    }
+
+    function updateSelectedDaysHiddenInput() {
+        const activePills = Array.from(document.querySelectorAll(".day-pill.active"));
+        const days = activePills.map(p => p.getAttribute("data-day"));
+        document.getElementById("batch-days-str").value = days.join(",");
+    }
+
+    function loadProfessionalsForBatch(serviceId) {
+        const selectProf = document.getElementById("batch-prof-id");
+        if (!serviceId) {
+            selectProf.disabled = true;
+            selectProf.innerHTML = '<option value="">Seleccione primero la especialidad...</option>';
+            return;
+        }
+
+        selectProf.disabled = true;
+        selectProf.innerHTML = '<option value="">Cargando profesionales...</option>';
+
+        fetch(`/web/admin/turnos/prof-by-service/${serviceId}`)
+            .then(res => res.json())
+            .then(profs => {
+                selectProf.innerHTML = "";
+                if (profs && profs.length > 0) {
+                    const defaultOpt = document.createElement("option");
+                    defaultOpt.value = "";
+                    defaultOpt.text = "Seleccione médico...";
+                    selectProf.appendChild(defaultOpt);
+                    
+                    profs.forEach(p => {
+                        const opt = document.createElement("option");
+                        opt.value = p.id;
+                        opt.text = p.name;
+                        selectProf.appendChild(opt);
+                    });
+                    selectProf.disabled = false;
+                } else {
+                    selectProf.innerHTML = '<option value="">Sin médicos asignados</option>';
+                    selectProf.disabled = true;
+                }
+                refreshAutocomplete(targetSelectId);
+            });
+    }
+
+    function autoFillBatchHours(turno) {
+        const start = document.getElementById("batch-hora-inicio");
+        const end = document.getElementById("batch-hora-fin");
+        if (turno === "MAÑANA") {
+            start.value = "08:00";
+            end.value = "13:00";
+        } else if (turno === "TARDE") {
+            start.value = "13:00";
+            end.value = "18:00";
+        } else {
+            start.value = "18:00";
+            end.value = "22:00";
+        }
+    }
+
+    function calculateBatchPreview() {
+        const startDateStr = document.getElementById("batch-start-date").value;
+        const endDateStr = document.getElementById("batch-end-date").value;
+        const daysStr = document.getElementById("batch-days-str").value;
+        const previewText = document.getElementById("batch-preview-text");
+        
+        if (!startDateStr || !endDateStr || !daysStr) {
+            previewText.innerText = "Seleccione fechas válidas y al menos un día de la semana.";
+            return;
+        }
+        
+        const start = new Date(startDateStr + "T00:00:00");
+        const end = new Date(endDateStr + "T00:00:00");
+        if (start > end) {
+            previewText.innerText = "La fecha de inicio debe ser anterior o igual a la fecha fin.";
+            return;
+        }
+        
+        const selectedDays = daysStr.split(",").map(Number);
+        let count = 0;
+        let curr = new Date(start);
+        
+        while (curr <= end) {
+            const jsDay = curr.getDay();
+            const pyDay = (jsDay + 6) % 7;
+            if (selectedDays.includes(pyDay)) {
+                count++;
+            }
+            curr.setDate(curr.getDate() + 1);
+        }
+        
+        previewText.innerHTML = `<strong>Se generarán aproximadamente ${count} agendas médicas</strong> entre el ${startDateStr} y el ${endDateStr}.`;
+    }
+
+    function saveBatchTurnos() {
+        const form = document.getElementById("batch-turno-form");
+        const formData = new FormData(form);
+
+        fetch("/web/admin/turnos/save-batch", {
+            method: "POST",
+            body: formData
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                batchTurnoModal.hide();
+                Swal.fire({
+                    title: "¡Agendas Generadas!",
+                    text: data.message,
+                    icon: "success",
+                    confirmButtonText: "Entendido"
+                }).then(() => {
+                    location.reload();
+                });
+            } else if (data.status === "warning") {
+                Swal.fire({
+                    title: "Atención",
+                    text: data.detail,
+                    icon: "warning"
+                });
+            } else {
+                Swal.fire("Error al Generar Lote", data.detail || "Ocurrió un error al procesar el lote.", "error");
+            }
+        })
+        .catch(err => {
+            Swal.fire("Error", "Error de comunicación con el servidor.", "error");
+        });
+    }
+
+    // === LÓGICA DE GESTIÓN DE CONTINGENCIAS ===
+    let currentContingencyData = null;
+
+    function openContingencyModal(turnoId) {
+        document.getElementById("contingency-turno-id").value = turnoId;
+        document.getElementById("contingency-form").reset();
+        document.getElementById("act-substituir").checked = true;
+        toggleContingencyMode();
+        
+        document.getElementById("ctg-info-title").innerText = "Cargando datos del turno...";
+        document.getElementById("ctg-info-details").innerText = "";
+        document.getElementById("ctg-overcapacity-panel").classList.add("d-none");
+        
+        fetch(`/web/admin/turnos/${turnoId}/contingency-options`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === "success") {
+                    currentContingencyData = data;
+                    const t = data.turno;
+                    document.getElementById("ctg-info-title").innerText = `Turno: ${t.servicio} - ${t.profesional}`;
+                    document.getElementById("ctg-info-details").innerText = `Fecha: ${t.fecha} (${t.turno}) | Citas Activas a Mover: ${t.citas_activas_count}`;
+                    
+                    const subSelect = document.getElementById("ctg-prof-substitutos");
+                    subSelect.innerHTML = "";
+                    if (data.profesionales_sustitutos && data.profesionales_sustitutos.length > 0) {
+                        data.profesionales_sustitutos.forEach(p => {
+                            const opt = document.createElement("option");
+                            opt.value = p.id;
+                            opt.text = `${p.name} (Colegiatura: ${p.colegiatura || 'N/A'})`;
+                            subSelect.appendChild(opt);
+                        });
+                    } else {
+                        subSelect.innerHTML = '<option value="">No hay médicos disponibles para sustitución</option>';
+                    }
+                    
+                    const targetSelect = document.getElementById("ctg-turnos-destino");
+                    const targetSecSelect = document.getElementById("ctg-turnos-destino-secundario");
+                    targetSelect.innerHTML = '<option value="">Seleccione agenda médica de destino...</option>';
+                    targetSecSelect.innerHTML = '<option value="">Seleccione 2da agenda para el sobrante de citas...</option>';
+                    
+                    if (data.turnos_destino && data.turnos_destino.length > 0) {
+                        data.turnos_destino.forEach(td => {
+                            const opt = document.createElement("option");
+                            opt.value = td.id;
+                            opt.text = `${td.fecha} - ${td.turno} | ${td.servicio} (${td.profesional}) [Cupos: ${td.cupos_disponibles}]`;
+                            opt.dataset.available = td.cupos_disponibles;
+                            targetSelect.appendChild(opt.cloneNode(true));
+                            targetSecSelect.appendChild(opt.cloneNode(true));
+                        });
+                    } else {
+                        targetSelect.innerHTML = '<option value="">No hay agendas activas disponibles</option>';
+                    }
+                    
+                    refreshAutocomplete('ctg-prof-substitutos');
+                    refreshAutocomplete('ctg-turnos-destino');
+                    refreshAutocomplete('ctg-turnos-destino-secundario');
+
+                    contingencyModal.show();
+                } else {
+                    Swal.fire("Error", data.detail || "No se pudo obtener información del turno.", "error");
+                }
+            })
+            .catch(err => {
+                Swal.fire("Error", "Error al consultar opciones de contingencia.", "error");
+            });
+    }
+
+    function checkContingencyCapacity() {
+        if (!currentContingencyData) return;
+        const totalCitas = currentContingencyData.turno.citas_activas_count;
+        const targetSelect = document.getElementById("ctg-turnos-destino");
+        const selectedOpt = targetSelect.options[targetSelect.selectedIndex];
+        
+        const overcapacityPanel = document.getElementById("ctg-overcapacity-panel");
+        
+        if (!selectedOpt || !selectedOpt.value) {
+            overcapacityPanel.classList.add("d-none");
+            return;
+        }
+        
+        const available = parseInt(selectedOpt.dataset.available || 0);
+        
+        if (totalCitas > available) {
+            overcapacityPanel.classList.remove("d-none");
+            document.getElementById("ctg-overcapacity-msg").innerHTML = `
+                <i class="fa-solid fa-triangle-exclamation text-warning me-1"></i>
+                <strong>Capacidad Ajustada</strong>: Se requieren mover <strong>${totalCitas} citas</strong>, pero la agenda seleccionada sólo tiene <strong>${available} cupos normales disponibles</strong> (Faltan ${totalCitas - available} cupos).
+            `;
+            document.getElementById("ctg-allow-extra").checked = true;
+            toggleSecondaryTurnPanel();
+        } else {
+            overcapacityPanel.classList.add("d-none");
+        }
+    }
+
+    function toggleSecondaryTurnPanel() {
+        const allowExtra = document.getElementById("ctg-allow-extra").checked;
+        const secTurnBox = document.getElementById("ctg-sec-turn-box");
+        if (!allowExtra) {
+            secTurnBox.classList.remove("d-none");
+        } else {
+            secTurnBox.classList.add("d-none");
+        }
+    }
+
+    function toggleContingencyMode() {
+        const isSub = document.getElementById("act-substituir").checked;
+        const panelSub = document.getElementById("panel-substitucion");
+        const panelRep = document.getElementById("panel-reprogramacion");
+        
+        if (isSub) {
+            panelSub.classList.remove("d-none");
+            panelRep.classList.add("d-none");
+        } else {
+            panelSub.classList.add("d-none");
+            panelRep.classList.remove("d-none");
+        }
+    }
+
+    function submitContingency() {
+        const turnoId = document.getElementById("contingency-turno-id").value;
+        const form = document.getElementById("contingency-form");
+        const formData = new FormData(form);
+
+        Swal.fire({
+            title: "¿Confirmar Acción por Contingencia?",
+            text: "Esta acción modificará las citas del turno de forma atómica.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "Sí, aplicar",
+            cancelButtonText: "Cancelar",
+            customClass: {
+                confirmButton: 'btn btn-danger px-4 me-2',
+                cancelButton: 'btn btn-light px-4'
+            },
+            buttonsStyling: false
+        }).then(result => {
+            if (result.isConfirmed) {
+                fetch(`/web/admin/turnos/${turnoId}/contingency-reassign`, {
+                    method: "POST",
+                    body: formData
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "success") {
+                        contingencyModal.hide();
+                        Swal.fire({
+                            title: "¡Contingencia Aplicada!",
+                            text: data.message,
+                            icon: "success",
+                            confirmButtonText: "Ok"
+                        }).then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        Swal.fire("Error en Contingencia", data.detail || "No se pudo procesar la contingencia.", "error");
+                    }
+                })
+                .catch(err => {
+                    Swal.fire("Error", "Error al procesar la solicitud.", "error");
+                });
+            }
+        });
+    }
 
     // Paginación Genérica
     function showPageRows(rowClass, page) {
@@ -293,7 +874,6 @@
         
         navEl.innerHTML = "";
         
-        // Botón Anterior
         const prevLi = document.createElement("li");
         prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
         prevLi.innerHTML = `<a class="page-link" href="#" onclick="event.preventDefault();"><i class="fa-solid fa-chevron-left"></i></a>`;
@@ -305,7 +885,6 @@
         }
         navEl.appendChild(prevLi);
         
-        // Páginas
         for (let i = 1; i <= totalPages; i++) {
             const pageLi = document.createElement("li");
             pageLi.className = `page-item ${i === currentPage ? 'active' : ''}`;
@@ -317,7 +896,6 @@
             navEl.appendChild(pageLi);
         }
         
-        // Botón Siguiente
         const nextLi = document.createElement("li");
         nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
         nextLi.innerHTML = `<a class="page-link" href="#" onclick="event.preventDefault();"><i class="fa-solid fa-chevron-right"></i></a>`;
@@ -379,7 +957,6 @@
         createTurnoModal.show();
     }
 
-    // CARGA ASÍNCRONA DE MÉDICOS VINCULADOS A LA ESPECIALIDAD
     function loadProfessionalsByService(serviceId) {
         const selectProf = document.getElementById("modal-prof-id");
         if (!serviceId) {
@@ -418,7 +995,6 @@
             });
     }
 
-    // AUTOLLENAR HORARIOS POR DEFECTO AL CAMBIAR EL TURNO
     function autoFillHours(turno) {
         const start = document.getElementById("modal-hora-inicio");
         const end = document.getElementById("modal-hora-fin");
@@ -435,7 +1011,6 @@
         }
     }
 
-    // GUARDAR PROGRAMACIÓN
     function saveTurno() {
         const form = document.getElementById("turno-form");
         const formData = new FormData(form);
@@ -466,7 +1041,6 @@
         });
     }
 
-    // SUSPENDER / ACTIVAR TURNO
     function toggleTurnoStatus(turnoId, action) {
         const title = action === "suspender" ? "¿Suspender Turno?" : "¿Activar Turno?";
         const text = action === "suspender" 
@@ -513,7 +1087,6 @@
         });
     }
 
-    // DESCARGAR CALENDARIO PDF
     function downloadCalendarPDF() {
         const start = document.querySelector('input[name="start_date"]').value;
         const end = document.querySelector('input[name="end_date"]').value;
@@ -525,5 +1098,6 @@
 
         window.open(`/web/admin/turnos/export-pdf?start_date=${start}&end_date=${end}`, "_blank");
     }
+
 </script>
 {% endblock %}

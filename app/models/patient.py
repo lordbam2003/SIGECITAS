@@ -19,14 +19,14 @@ class Financiador(Base):
 class Patient(Base):
     __tablename__ = "pacientes"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     nro_historia_clinica = Column(String(50), unique=True, nullable=False, index=True)
     id_tipo_documento = Column(Integer, ForeignKey("tipos_documento.id"), nullable=False)
     numero_documento = Column(String(30), nullable=False, index=True)
     nombres = Column(String(100), nullable=False)
     apellido_paterno = Column(String(100), nullable=False)
     apellido_materno = Column(String(100), nullable=False)
-    fecha_nacimiento = Column(Date, nullable=False)
+    fecha_nacimiento = Column(Date, nullable=True)
     sexo = Column(CHAR(1), nullable=False) # M/F
     grupo_sanguineo = Column(String(5), nullable=True)
     factor_rh = Column(String(5), nullable=True)

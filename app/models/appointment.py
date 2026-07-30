@@ -33,8 +33,9 @@ class ProgramacionTurno(Base):
     cupos_totales = Column(Integer, nullable=False)
     cupos_disponibles = Column(Integer, nullable=False)
     intervalo_minutos = Column(Integer, default=15, nullable=False)
-    estado = Column(String(20), default="ACTIVO", nullable=False) # ACTIVO, SUSPENDIDO, SUSTITUIDO
+    estado = Column(String(20), default="ACTIVO", nullable=False) # ACTIVO, SUSPENDIDO, SUSTITUIDO, CONTINGENCIA
     id_profesional_sustituto = Column(Integer, ForeignKey("profesionales.id"), nullable=True)
+    motivo_contingencia = Column(String(255), nullable=True)
     turno = Column(String(20), nullable=False) # MAÑANA, TARDE, NOCHE
 
     # Relaciones
@@ -93,7 +94,7 @@ class AutorizacionServicio(Base):
 class Appointment(Base):
     __tablename__ = "citas"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     id_paciente = Column(BigInteger, ForeignKey("pacientes.id"), nullable=False)
     id_programacion = Column(Integer, ForeignKey("programacion_turnos.id"), nullable=False)
     fecha_hora = Column(DateTime, nullable=False, index=True)

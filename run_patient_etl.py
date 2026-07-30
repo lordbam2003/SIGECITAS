@@ -137,6 +137,9 @@ def run_etl():
             if not hcl:
                 hcl = f"H-{nr_doc}"
 
+            # Asegurar fecha de nacimiento no nula para registros legacy sin fecha
+            dob_val = dob if (dob and str(dob).strip()) else datetime.date(1990, 1, 1)
+
             # Asegurar longitud de campos
             batch.append({
                 "nro_historia_clinica": hcl[:50],
@@ -145,7 +148,7 @@ def run_etl():
                 "nombres": (names.strip().upper() if names else "N/A")[:100],
                 "apellido_paterno": (ap_pat.strip().upper() if ap_pat else "")[:100],
                 "apellido_materno": (ap_mat.strip().upper() if ap_mat else "")[:100],
-                "fecha_nacimiento": dob,
+                "fecha_nacimiento": dob_val,
                 "sexo": sex,
                 "domicilio_actual": (dom_decl or dom_reniec or "")[:255],
                 "domicilio_procedencia": (dom_reniec or "")[:255],
